@@ -81,6 +81,49 @@ class LgCommissionConfirmTest extends LgCommissionTestCase
         $this->assertSame(555, (int) $lg->fresh()->commission_fees_journal_entry_id);
     }
 
+    /** مسح القديم فشل ، فالجديد اتمسح : الخطاب والصف يفضلوا على القديم */
+    public function test_a_failed_first_quarter_replace_keeps_the_lg_on_its_entry(): void
+    {
+        $lg = $this->issue($this->pastLg());
+        $issuanceEntryId = (int) $lg->commission_fees_journal_entry_id;
+        $first = $this->commissionRows($lg)->first();
+        $this->odoo->failUnlinkFor = [$issuanceEntryId];
+
+        $this->confirm($first, 4800)->assertSessionHas('fail');
+
+        $this->assertSame($issuanceEntryId, (int) $lg->fresh()->commission_fees_journal_entry_id);
+        $this->assertSame($issuanceEntryId, (int) $first->fresh()->lg_commission_fees_journal_entry_id);
+    }
+
+    /**
+     * * تاب تاني خلّص Confirm على نفس الربع بعد ما الخطاب اتقري هنا وقبل
+     * * القفل : الخطاب لازم ينتقل للقيد الجديد بتاع الطلب ده ، مش يفضل على
+     * * قيد اتمسح
+     */
+    public function test_the_lg_follows_the_row_even_when_it_was_read_before_another_confirm(): void
+    {
+        $lg = $this->issue($this->pastLg());
+        $first = $this->commissionRows($lg)->first();
+        $otherTabEntryId = 777777;
+        $done = false;
+        LetterOfGuaranteeIssuance::retrieved(function (LetterOfGuaranteeIssuance $retrieved) use ($lg, $first, $otherTabEntryId, &$done) {
+            if ($done || $retrieved->id !== $lg->id) {
+                return;
+            }
+            $done = true;
+            // التاب التاني بدّل القيد على الخطاب وعلى الصف
+            DB::table('letter_of_guarantee_issuances')->where('id', $lg->id)->update(['commission_fees_journal_entry_id' => $otherTabEntryId]);
+            DB::table('current_account_bank_statements')->where('id', $first->id)->update(['lg_commission_fees_journal_entry_id' => $otherTabEntryId]);
+        });
+
+        $this->confirm($first, 4900)->assertSessionMissing('fail');
+
+        $newEntryId = $this->odoo->lastCreatedJournalEntryId();
+        $this->assertContains($otherTabEntryId, $this->odoo->unlinked);
+        $this->assertSame($newEntryId, (int) $first->fresh()->lg_commission_fees_journal_entry_id);
+        $this->assertSame($newEntryId, (int) $lg->fresh()->commission_fees_journal_entry_id);
+    }
+
     /* ───────────── أي ربع ───────────── */
 
     public function test_confirming_a_quarter_twice_replaces_the_previous_entry(): void

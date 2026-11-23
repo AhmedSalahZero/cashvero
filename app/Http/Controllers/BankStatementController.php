@@ -801,12 +801,17 @@ class BankStatementController
 
                 throw $e;
             }
-            if ((int) $letterOfGuaranteeIssuance->commission_fees_journal_entry_id === $currentJournalEntryId) {
-                DB::table('letter_of_guarantee_issuances')->where('id', $letterOfGuaranteeIssuance->id)->update([
+            /**
+             * * الشرط في الـ SQL مش على الـ model : الخطاب اتقري قبل القفل ،
+             * * وتاب تاني ممكن يكون بدّل قيده من ساعتها
+             */
+            DB::table('letter_of_guarantee_issuances')
+                ->where('id', $letterOfGuaranteeIssuance->id)
+                ->where('commission_fees_journal_entry_id', $currentJournalEntryId)
+                ->update([
                     'commission_fees_journal_entry_id' => $result['journal_entry_id'],
                     'odoo_commission_fees_reference' => $result['reference'],
                 ]);
-            }
         }
 
         DB::table('current_account_bank_statements')->where('id', $bankStatementRecord->id)->update([

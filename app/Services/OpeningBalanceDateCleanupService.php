@@ -205,6 +205,23 @@ class OpeningBalanceDateCleanupService
             return [];
         }
 
+        /**
+         * * قيد عمولة إصدار الخطاب الجديد متسجل كمان على صف أول ربع (عشان
+         * * Confirm يستبدله). ده قيد الخطاب نفسه ، زي قيد رسوم الإصدار
+         * * والكاش كفر ، فمش بيتمسح هنا ، والصف بيتمسح عندنا زي ما كان قبل
+         * * كده ، حتى من غير بيانات أودو
+         */
+        $lgOwnCommissionEntryIds = LetterOfGuaranteeIssuance::whereIn('id', $linkedRows->pluck('letter_of_guarantee_issuance_id')->filter()->unique()->values())
+            ->whereNotNull('commission_fees_journal_entry_id')
+            ->pluck('commission_fees_journal_entry_id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+        $linkedRows = $linkedRows->filter(fn ($row) => $row->interest_journal_entry_id
+            || ($row->lg_commission_fees_journal_entry_id && ! in_array((int) $row->lg_commission_fees_journal_entry_id, $lgOwnCommissionEntryIds, true)))->values();
+        if ($linkedRows->isEmpty()) {
+            return [];
+        }
+
         $user = $this->resolveOdooUser();
         if (! $this->company->hasOdooCredentials() || ! $user) {
             Log::warning('Opening balance date cleanup: rows linked to Odoo kept (no usable Odoo credentials)', [
@@ -218,16 +235,6 @@ class OpeningBalanceDateCleanupService
         $kept = [];
         $lgService = null;
         $cashExpenseService = null;
-        /**
-         * * قيد عمولة إصدار الخطاب الجديد متسجل كمان على صف أول ربع (عشان
-         * * Confirm يستبدله). ده قيد الخطاب نفسه ، زي قيد رسوم الإصدار
-         * * والكاش كفر ، فمش بيتمسح هنا ، زي ما كان قبل كده
-         */
-        $lgOwnCommissionEntryIds = LetterOfGuaranteeIssuance::whereIn('id', $linkedRows->pluck('letter_of_guarantee_issuance_id')->filter()->unique()->values())
-            ->whereNotNull('commission_fees_journal_entry_id')
-            ->pluck('commission_fees_journal_entry_id')
-            ->map(fn ($id) => (int) $id)
-            ->all();
 
         foreach ($linkedRows as $row) {
             try {

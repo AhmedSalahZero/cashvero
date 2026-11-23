@@ -35,6 +35,30 @@ class LgOpeningBalanceCleanupTest extends LgCommissionTestCase
     }
 
     /**
+     * * شركة مالهاش بيانات أودو تقدر تستخدمها : الصفوف المربوطة بأودو بتفضل.
+     * * صف أول ربع عليه قيد الخطاب نفسه ، ومفيش حاجة في أودو تتمسح له ،
+     * * فبيتمسح زي ما كان قبل كده
+     */
+    public function test_without_usable_odoo_credentials_the_first_quarter_row_is_still_deleted(): void
+    {
+        $lg = $this->makeLg([
+            'issuance_date' => '2026-01-10',
+            'commission_fees_journal_entry_id' => 700,
+            'odoo_commission_fees_reference' => 'FAKE/700',
+        ]);
+        $this->storeCommissionRows($lg);
+        $rows = $this->commissionRows($lg);
+        DB::table('current_account_bank_statements')->where('id', $rows[0]->id)->update(['lg_commission_fees_journal_entry_id' => 700]);
+        DB::table('current_account_bank_statements')->where('id', $rows[1]->id)->update(['lg_commission_fees_journal_entry_id' => 701]);
+        DB::table('companies')->where('id', $this->company->id)->update(['odoo_db_url' => null, 'odoo_db_name' => null]);
+
+        (new OpeningBalanceDateCleanupService($this->company->fresh(), '2026-06-01'))->run();
+
+        $this->assertSame([], $this->odoo->unlinked);
+        $this->assertSame([$rows[1]->date, '2026-07-10', '2026-10-10'], $this->commissionRows($lg)->pluck('date')->all(), 'the confirmed quarter is kept, the first quarter row goes like before');
+    }
+
+    /**
      * * بعد Confirm على أول ربع ، قيده الجديد هو قيد عمولة الخطاب ، فبيفضل
      * * في أودو برضه
      */

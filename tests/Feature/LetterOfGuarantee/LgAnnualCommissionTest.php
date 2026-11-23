@@ -53,8 +53,8 @@ class LgAnnualCommissionTest extends LgCommissionTestCase
         $this->assertSame([[$issuance, 0, 12000.0]], $this->datesAndActivity(['issuance_date' => $issuance, 'lg_duration_months' => 12]));
     }
 
-    /** تجديد أقصر من شهر : diffInMonths = 0 ، ويفضل صف واحد زي النهارده */
-    public function test_a_renewal_shorter_than_a_month_still_gets_one_row(): void
+    /** صفر أرباع (زي تجديد بنفس تاريخ الانتهاء) : يفضل صف واحد زي النهارده */
+    public function test_zero_quarters_still_get_one_annual_row(): void
     {
         $this->assertCount(1, $this->datesAndActivity(['issuance_date' => '2025-03-01', 'lg_duration_months' => 1], 0));
     }
