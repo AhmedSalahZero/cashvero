@@ -835,8 +835,22 @@ class LetterOfGuaranteeIssuance extends Model
 
         $company = $this->company;
         
+        $lgJournalColumnNames = ['journal_entry_id','commission_fees_journal_entry_id','issuance_fees_journal_entry_id','cancel_journal_entry_id'];
+
+        /**
+         * * قيود الأرباع اللي اتأكدت بـ Confirm : أرباع الإصدار وأرباع
+         * * التجديدات ، الـ active والـ inactive. التجديدات بتتمسح تحت
+         * * مباشرة من غير destroy بتاعها ، فقيود أرباعها لازم تتمسح هنا. أول
+         * * ربع في الخطاب الجديد قيده هو نفس قيد الخطاب ، فمابيتمسحش مرتين
+         */
+        CurrentAccountBankStatement::unlinkCommissionEntriesFromOdoo(
+            $company,
+            CurrentAccountBankStatement::withoutGlobalScope('only_active')->where('letter_of_guarantee_issuance_id', $this->id)->where('is_commission_fees', 1)->whereNotNull('lg_commission_fees_journal_entry_id')->get(['id', 'lg_commission_fees_journal_entry_id']),
+            array_filter(array_map(fn (string $column) => (int) $this->{$column}, $lgJournalColumnNames))
+        );
+
         if ($company->hasOdooIntegrationCredentials()) {
-            foreach (['journal_entry_id','commission_fees_journal_entry_id','issuance_fees_journal_entry_id','cancel_journal_entry_id'] as $journalColumnName) {
+            foreach ($lgJournalColumnNames as $journalColumnName) {
                 $currentJournalEntryId = $this->{$journalColumnName};
                 if ($currentJournalEntryId) {
                     /**
@@ -1065,7 +1079,7 @@ class LetterOfGuaranteeIssuance extends Model
             $this->odoo_issuance_fees_reference=$result['reference'];
             $this->save();
         }
-        $commissionFees = $this->getLgCommissionAmount();
+        $commissionFees = $this->getCommissionFeesPerPeriod();
         if ($commissionFees > 0) {
             $ref = $lgType . ' Commission Fees';
             $message = $ref;
@@ -1075,7 +1089,164 @@ class LetterOfGuaranteeIssuance extends Model
             $this->commission_fees_journal_entry_id=$result['journal_entry_id'];
             $this->odoo_commission_fees_reference=$result['reference'];
             $this->save();
+            $this->linkCommissionEntryToFirstPeriodRow((int) $result['journal_entry_id'], $result['reference'], $movementDate);
         }
+    }
+
+    /**
+     * * عمولة الفترة (ربع أو سنة) زي ما البنك بيخصمها : الأكبر بين العمولة
+     * * والحد الأدنى. نفس الرقم اللي بيتكتب في صف كشف الحساب وقت الإصدار
+     */
+    public function getCommissionFeesPerPeriod(): float
+    {
+        return max((float) $this->getLgCommissionAmount(), (float) $this->getMinLgCommissionFees());
+    }
+
+    /**
+     * * قيد أول فترة بيتعمل وقت الإصدار ومتسجل على الخطاب ، بس زرار
+     * * Confirm في كشف الحساب بيدور على قيد الصف نفسه. فبنسجله على صف أول
+     * * فترة كمان ، عشان Confirm يمسحه ويعمل الجديد بدل ما يكرره
+     *
+     * * أول فترة بتاريخ الحركة : تاريخ التفعيل في خطاب الدفعة المقدمة ،
+     * * وتاريخ الإصدار في غيره (getMovementDate)
+     *
+     * * DB::table عمدًا : العمودين دول مالهمش علاقة بالرصيد ، والـ model
+     * * events بتعيد حساب كشف الحساب كله
+     */
+    protected function linkCommissionEntryToFirstPeriodRow(int $journalEntryId, ?string $reference, string $movementDate): void
+    {
+        DB::table('current_account_bank_statements')
+            ->where('letter_of_guarantee_issuance_id', $this->id)
+            ->where('is_commission_fees', 1)
+            ->whereNull('lg_renewal_date_history_id')
+            ->whereNull('lg_commission_fees_journal_entry_id')
+            ->where('date', Carbon::make($movementDate)->format('Y-m-d'))
+            ->orderBy('id')
+            ->limit(1)
+            ->update([
+                'lg_commission_fees_journal_entry_id' => $journalEntryId,
+                'odoo_lg_commission_fees_reference' => $reference,
+            ]);
+    }
+
+    /**
+     * * بعد إلغاء الخطاب البنك مابيخصمش عمولة. صفوف العمولة اللي تاريخها
+     * * بعد تاريخ الإلغاء بتبقى inactive ، و ReactiveCurrentAccountStatement
+     * * مابيفعّلهاش طول ما الخطاب ملغي. لو رجع Running بتتفعّل لما ميعادها
+     * * ييجي. الربع اللي تاريخه = تاريخ الإلغاء بيفضل
+     *
+     * * الربع المتأكد في أودو مايتغيرش : المستخدم أكّد إن البنك خصمه فعلًا
+     *
+     * * update بالـ model عشان رصيد الكشف يتعاد لو الصف كان active (إلغاء
+     * * بتاريخ قديم). الصفوف اللي inactive أصلًا مش بترجع من الـ query
+     */
+    public function deactivateCommissionRowsAfter(string $cancellationDate, ?int $onlyRenewalHistoryId = null): void
+    {
+        CurrentAccountBankStatement::where('letter_of_guarantee_issuance_id', $this->id)
+            ->where('is_commission_fees', 1)
+            ->whereNull('lg_commission_fees_journal_entry_id')
+            ->where('date', '>', $cancellationDate)
+            ->when($onlyRenewalHistoryId, fn ($query) => $query->where('lg_renewal_date_history_id', $onlyRenewalHistoryId))
+            ->orderBy('full_date')
+            ->get()
+            ->each(fn (CurrentAccountBankStatement $row) => $row->update(['is_active' => 0]));
+    }
+
+    /**
+     * * الرجوع لـ Running : الأرباع اللي الإلغاء وقّفها وميعادها جه بترجع
+     * * تتحسب على طول. من غيره كانت بتستنى ReactiveCurrentAccountStatement ،
+     * * ودي بتشتغل بس لما حد يفتح الصفحة الرئيسية ، وفي الوقت ده كشف الحساب
+     * * مش حاسبها والتدفق النقدي حاسبها
+     */
+    public function reactivateDueCommissionRows(): void
+    {
+        CurrentAccountBankStatement::withoutGlobalScope('only_active')
+            ->where('letter_of_guarantee_issuance_id', $this->id)
+            ->where('is_commission_fees', 1)
+            ->where('is_active', 0)
+            ->where('date', '<=', now()->format('Y-m-d'))
+            ->orderBy('full_date')
+            ->get()
+            ->each(fn (CurrentAccountBankStatement $row) => $row->update(['is_active' => 1]));
+    }
+
+    /**
+     * * بعد تخفيض مبلغ الخطاب البنك بيحسب العمولة الجاية على المتبقي
+     *
+     * * كل صف عمولة تاريخه من $fromDate ولقدام (حتى صفوف التجديد) ومش متأكد
+     * * في أودو بيتحسب = الأكبر بين الحد الأدنى و
+     * * (العمولة × المتبقي في تاريخ الصف ÷ مبلغ الخطاب). التخفيض اللي بنفس
+     * * تاريخ الصف بيتحسب له
+     *
+     * * مثال : 76,915.44 × (12,819,240 − 8,294,461.75) ÷ 12,819,240 = 27,148.67
+     *
+     * * العمولة والحد الأدنى بتوع المدة اللي الصف فيها (commissionTermsByRenewal) ،
+     * * لأن التجديد ممكن يغيّرهم
+     *
+     * * بالنسبة مش بالـ rate ، عشان مايعتمدش على إن حقل النسبة متسجل ، ومن
+     * * غير تخفيض بيرجع لنفس العمولة الأصلية بالظبط
+     *
+     * * $onlyRenewalHistoryId : التجديد بيعيد حساب أرباعه هو بس ، عشان
+     * * مايكتبش فوق تعديلات يدوية على صفوف تانية
+     */
+    public function recalculateCommissionRowsAfter(string $fromDate, ?int $onlyRenewalHistoryId = null): void
+    {
+        $lgAmount = (float) $this->getLgAmount();
+        if ($lgAmount <= 0) {
+            return;
+        }
+        $decreases = $this->advancedPaymentHistories()->get(['date', 'amount']);
+        $commissionTerms = $this->commissionTermsByRenewal();
+
+        CurrentAccountBankStatement::withoutGlobalScope('only_active')
+            ->where('letter_of_guarantee_issuance_id', $this->id)
+            ->where('is_commission_fees', 1)
+            ->whereNull('lg_commission_fees_journal_entry_id')
+            ->where('date', '>=', $fromDate)
+            ->when($onlyRenewalHistoryId, fn ($query) => $query->where('lg_renewal_date_history_id', $onlyRenewalHistoryId))
+            ->orderBy('full_date')
+            ->get()
+            ->each(function (CurrentAccountBankStatement $row) use ($decreases, $lgAmount, $commissionTerms) {
+                [$commission, $minimum] = $commissionTerms[(int) $row->lg_renewal_date_history_id] ?? $commissionTerms[0];
+                $rowDate = Carbon::make($row->date)->format('Y-m-d');
+                $decreasedUntilRow = (float) $decreases
+                    ->filter(fn ($decrease) => Carbon::make($decrease->date)->format('Y-m-d') <= $rowDate)
+                    ->sum('amount');
+                $remaining = max(0, $lgAmount - $decreasedUntilRow);
+                $credit = max($minimum, round($commission * $remaining / $lgAmount, 2));
+                if (abs($credit - (float) $row->credit) >= 0.01) {
+                    $row->handleFullDateAfterDateEdit($rowDate, 0, $credit);
+                }
+            });
+    }
+
+    /**
+     * * التجديد ممكن يغيّر العمولة والحد الأدنى (LgRenewalTerms) ، والخطاب
+     * * شايل بتوع آخر مدة بس. بنمشي على التجديدات من الأحدث للأقدم : كل
+     * * تجديد غيّر حاجة متسجل عليه قيمتها قبله (previous_*)
+     *
+     * * مثال : عمولة 1,000 ، اتجدد بـ 1,500 : أرباع الإصدار 1,000 وأرباع
+     * * التجديد 1,500
+     *
+     * @return array<int, array{0: float, 1: float}>  رقم التجديد (0 لأرباع الإصدار) => [العمولة ، الحد الأدنى]
+     */
+    protected function commissionTermsByRenewal(): array
+    {
+        $commission = (float) $this->getLgCommissionAmount();
+        $minimum = (float) $this->getMinLgCommissionFees();
+        $terms = [];
+        foreach ($this->renewalDateHistories()->orderByDesc('id')->get() as $history) {
+            $terms[$history->id] = [$commission, $minimum];
+            if (! is_null($history->lg_commission_amount)) {
+                $commission = (float) $history->previous_lg_commission_amount;
+            }
+            if (! is_null($history->min_lg_commission_fees)) {
+                $minimum = (float) $history->previous_min_lg_commission_fees;
+            }
+        }
+        $terms[0] = [$commission, $minimum];
+
+        return $terms;
     }
     
     public function handleLgIssuanceCashCoverForOdoo()

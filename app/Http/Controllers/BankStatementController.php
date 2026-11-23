@@ -7,6 +7,7 @@ use App\Models\AccountType;
 use App\Models\CleanOverdraft;
 use App\Models\Company;
 use App\Models\Currency;
+use App\Models\CurrentAccountBankStatement;
 use App\Models\FinancialInstitution;
 use App\Models\FinancialInstitutionAccount;
 use App\Models\FullySecuredOverdraft;
@@ -22,7 +23,9 @@ use App\Traits\GeneralFunctions;
 use App\Traits\PaginatesStatementQueries;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use App\Traits\Reports\PrintsReport;
 
 /**
@@ -674,67 +677,160 @@ class BankStatementController
     }
 
     /**
-     * UNCHANGED — real Odoo journal-entry side effects for a Letter of
-     * Guarantee's commission fees row. Presentation-layer migration only;
-     * this method's logic was deliberately left untouched.
+     * Confirm on a Letter of Guarantee commission fees row: saves the
+     * amount and date the bank really took, and replaces the row's
+     * Odoo journal entry.
      */
     public function updateCommissionFees(Company $company, Request $request)
     {
-        $statementModelName = $request->get('statement_model_name');
-        $statementId = $request->get('statement_id');
-        $credit = number_unformat($request->get('credit'));
+        $credit = (float) number_unformat($request->get('credit'));
         $date = Carbon::make($request->get('date'))->format('Y-m-d');
-        $fullModelClass = 'App\Models\\'.$statementModelName;
-        $bankStatementRecord = $fullModelClass::find($statementId) ;
-        $letterOfGuaranteeIssuanceId = $bankStatementRecord->letter_of_guarantee_issuance_id;
-        $letterOfGuaranteeIssuance  = LetterOfGuaranteeIssuance::find($letterOfGuaranteeIssuanceId);
-		 $financialInstitutionAccountForCommissionAndFees = FinancialInstitutionAccount::find($letterOfGuaranteeIssuance->getCommissionFeesAccountId());
         /**
-         * @var LetterOfGuaranteeIssuance $letterOfGuaranteeIssuance
+         * * صفوف العمولة موجودة في كشف الحساب الجاري بس ، ولازم تبقى تبع نفس
+         * * الشركة اللي في الرابط. قبل كده اسم الـ model والـ id كانوا
+         * * بيتاخدوا من الـ request زي ما هم ، فأي صف لأي شركة كان بيتعدل
          */
-        $lgType = $letterOfGuaranteeIssuance->getLgTypeFormatted();
-        $bankStatementRecord->handleFullDateAfterDateEdit($date, 0, $credit);
-		// $bankStatementRecord->lg_commission_fees_journal_entry_id=1;
-		// $bankStatementRecord->odoo_lg_commission_fees_reference=2;
-		// $bankStatementRecord->save();
+        $bankStatementRecord = $request->get('statement_model_name') === 'CurrentAccountBankStatement'
+            ? CurrentAccountBankStatement::where('company_id', $company->id)->where('is_commission_fees', 1)->find((int) $request->get('statement_id'))
+            : null;
+        if (! $bankStatementRecord) {
+            return redirect()->back()->with('fail', __('No Data Found'));
+        }
+        /**
+         * * عمولة الاعتماد (LC) بتتسجل في نفس الكشف ومالهاش خطاب ضمان ،
+         * * وكانت بتقع بـ 500
+         */
+        $letterOfGuaranteeIssuance = LetterOfGuaranteeIssuance::find($bankStatementRecord->letter_of_guarantee_issuance_id);
+        if (! $letterOfGuaranteeIssuance) {
+            return redirect()->back()->with('fail', __('This commission is not linked to a letter of guarantee, so it can not be edited here'));
+        }
+        /**
+         * * المستخدم اللي مالوش بيانات أودو في شركة مربوطة بأودو بيتمنع قبل
+         * * ما يوصل هنا (middleware lgOdooUser على الـ route)
+         *
+         * * تابين على نفس الصف في نفس اللحظة كانوا بيعملوا قيدين في أودو.
+         * * الصف بيتقري تاني بعد القفل عشان رقم القيد يبقى آخر واحد. 5 دقايق
+         * * عشان أودو البطيء مايخلّيش القفل يخلص والطلب لسه شغال
+         */
+        $lock = Cache::lock('lg-commission-fees-row-'.$bankStatementRecord->id, 300);
+        if (! $lock->get()) {
+            return redirect()->back()->with('fail', __('This commission is being changed right now. Please try again in a moment'));
+        }
+        try {
+            $bankStatementRecord->refresh();
+            /**
+             * * المستخدمين بيدوسوا Confirm على أول ربع بعد الإصدار على طول بنفس
+             * * المبلغ والتاريخ ، وده اللي عمل القيود المكررة. لو مفيش حاجة
+             * * اتغيرت والصف عليه قيد ، مفيش حاجة تتبعت لأودو خالص
+             */
+            if ($bankStatementRecord->lg_commission_fees_journal_entry_id
+                && abs((float) $bankStatementRecord->credit - $credit) < 0.005
+                && Carbon::make($bankStatementRecord->date)->format('Y-m-d') === $date) {
+                return redirect()->back()->with('success', __('Data Updated Successfully'));
+            }
+            /**
+             * * أودو الأول ، وبعدين الحفظ عندنا. لو أودو فشل مفيش حاجة بتتغير
+             * * في الكشف
+             *
+             * * ربع قبل بداية الربط ومالوش قيد : يتحفظ عندنا بس ، زي الإصدار
+             * * والتجديد والإلغاء
+             */
+            $sendsToOdoo = $company->hasOdooIntegrationCredentials()
+                && ($bankStatementRecord->lg_commission_fees_journal_entry_id || $company->withinIntegrationDate($date));
+            if ($sendsToOdoo) {
+                try {
+                    $this->replaceCommissionFeesInOdoo($company, $bankStatementRecord, $letterOfGuaranteeIssuance, $credit, $date);
+                } catch (\Throwable $e) {
+                    report($e);
 
-        if ($company->hasOdooIntegrationCredentials()) {
-            $odooLetterOfGuaranteeIssuanceService = new LetterOfGuaranteeService($company);
-
-                $currentJournalEntryId = $bankStatementRecord->lg_commission_fees_journal_entry_id;
-                if ($currentJournalEntryId) {
-                    $odooLetterOfGuaranteeIssuanceService->unlink($currentJournalEntryId);
+                    return redirect()->back()->with('fail', __('Odoo did not accept the commission change, so the amount and date were not changed. Please try again'));
                 }
-
-
-
-
-           $commissionFees = $credit;
-            $ref = $lgType . ' Commission Fees';
-            $message = $ref;
-            $odooSetting = $company->odooSetting;
-            $debitOdooAccountId = $odooSetting->getLetterOfGuaranteeCommissionFeesId();
-
-            $fromAccountNumber = $financialInstitutionAccountForCommissionAndFees->getAccountNumber();
-            $journalId = $financialInstitutionAccountForCommissionAndFees->financialInstitution->getJournalIdForAccount(27, $fromAccountNumber);
-            $accountOdooId = $financialInstitutionAccountForCommissionAndFees->financialInstitution->getOdooIdForAccount(27, $fromAccountNumber);
-            $currency = $letterOfGuaranteeIssuance->getLgCurrency();
-            $odooCurrencyId = Currency::getOdooId($currency);
-            $analytic_distribution = $letterOfGuaranteeIssuance->formatAnalysisDistribution();
-            $result = $odooLetterOfGuaranteeIssuanceService->createLgIssuanceCashCover($date, $commissionFees, $journalId, $odooCurrencyId, $debitOdooAccountId, $accountOdooId, $letterOfGuaranteeIssuance->getBeneficiaryOdooId(), $ref, $message, $analytic_distribution, $letterOfGuaranteeIssuance->getAmountInMainFunctionalCurrency($commissionFees, $date));
-         //   $letterOfGuaranteeIssuance->commission_fees_account_bank_statement_odoo_id=$result['account_bank_statement_line_id'];
-	      $bankStatementRecord->lg_commission_fees_journal_entry_id=$result['journal_entry_id'];
-	     $bankStatementRecord->odoo_lg_commission_fees_reference=$result['reference'];
-		 $bankStatementRecord->save();
-
-
-
-
+            }
+            $bankStatementRecord->handleFullDateAfterDateEdit($date, 0, $credit);
+        } finally {
+            $lock->release();
         }
 
-
-
         return redirect()->back()->with('success', __('Data Updated Successfully'));
+    }
+
+    /**
+     * * بيعمل قيد الصف الجديد في أودو ، وبعدين بيمسح القديم
+     *
+     * * الجديد الأول : لو أودو رفضه (فترة مقفولة مثلًا) القديم بيفضل زي ما
+     * * هو. ولو مسح القديم فشل ، الجديد بيتمسح ، فالنتيجة كأن مفيش حاجة حصلت.
+     * * قبل كده القديم كان بيتمسح الأول ، فلو الجديد فشل الربع كان بيضيع
+     * * من أودو
+     *
+     * * أول فترة في الخطاب الجديد قيدها متسجل على الخطاب وعلى الصف بنفس
+     * * الرقم ، فلما يتمسح بيتفضّى من الخطاب كمان ، عشان حذف الخطاب بعدين
+     * * مايحاولش يمسح قيد مش موجود
+     *
+     * * أرقام القيود بتتكتب بـ DB::table عشان مالهاش علاقة بالرصيد
+     */
+    private function replaceCommissionFeesInOdoo(Company $company, CurrentAccountBankStatement $bankStatementRecord, LetterOfGuaranteeIssuance $letterOfGuaranteeIssuance, float $credit, string $date): void
+    {
+        /**
+         * * كل بيانات القيد الجديد الأول ، وأي حاجة ناقصة توقفنا قبل أي
+         * * عملية في أودو
+         */
+        $financialInstitutionAccountForCommissionAndFees = FinancialInstitutionAccount::find($letterOfGuaranteeIssuance->getCommissionFeesAccountId());
+        $ref = $letterOfGuaranteeIssuance->getLgTypeFormatted() . ' Commission Fees';
+        $debitOdooAccountId = $company->odooSetting->getLetterOfGuaranteeCommissionFeesId();
+        $fromAccountNumber = $financialInstitutionAccountForCommissionAndFees->getAccountNumber();
+        $journalId = $financialInstitutionAccountForCommissionAndFees->financialInstitution->getJournalIdForAccount(27, $fromAccountNumber);
+        $accountOdooId = $financialInstitutionAccountForCommissionAndFees->financialInstitution->getOdooIdForAccount(27, $fromAccountNumber);
+        $odooCurrencyId = Currency::getOdooId($letterOfGuaranteeIssuance->getLgCurrency());
+        $partnerOdooId = $letterOfGuaranteeIssuance->getBeneficiaryOdooId();
+        if (! $journalId || ! $accountOdooId || ! $partnerOdooId) {
+            throw new \RuntimeException('LG #'.$letterOfGuaranteeIssuance->id.' commission can not go to Odoo: the bank journal, the bank account or the beneficiary is not linked to Odoo');
+        }
+        $analytic_distribution = $letterOfGuaranteeIssuance->formatAnalysisDistribution();
+        $amountInMainFunctionalCurrency = $letterOfGuaranteeIssuance->getAmountInMainFunctionalCurrency($credit, $date);
+
+        $odooLetterOfGuaranteeIssuanceService = new LetterOfGuaranteeService($company);
+        $result = $odooLetterOfGuaranteeIssuanceService->createLgIssuanceCashCover($date, $credit, $journalId, $odooCurrencyId, $debitOdooAccountId, $accountOdooId, $partnerOdooId, $ref, $ref, $analytic_distribution, $amountInMainFunctionalCurrency);
+
+        $currentJournalEntryId = (int) $bankStatementRecord->lg_commission_fees_journal_entry_id;
+        if ($currentJournalEntryId) {
+            try {
+                $odooLetterOfGuaranteeIssuanceService->unlink($currentJournalEntryId);
+            } catch (\Throwable $e) {
+                $this->removeNewCommissionEntryAfterFailedReplace($odooLetterOfGuaranteeIssuanceService, (int) $result['journal_entry_id'], $currentJournalEntryId, $bankStatementRecord->id);
+
+                throw $e;
+            }
+            if ((int) $letterOfGuaranteeIssuance->commission_fees_journal_entry_id === $currentJournalEntryId) {
+                DB::table('letter_of_guarantee_issuances')->where('id', $letterOfGuaranteeIssuance->id)->update([
+                    'commission_fees_journal_entry_id' => null,
+                    'odoo_commission_fees_reference' => null,
+                ]);
+            }
+        }
+
+        DB::table('current_account_bank_statements')->where('id', $bankStatementRecord->id)->update([
+            'lg_commission_fees_journal_entry_id' => $result['journal_entry_id'],
+            'odoo_lg_commission_fees_reference' => $result['reference'],
+        ]);
+    }
+
+    /**
+     * * القديم مااتمسحش ، فبنمسح الجديد عشان مايبقاش فيه قيدين لنفس الربع.
+     * * لو ده كمان فشل ، الجديد بيفضل في أودو والصف على القديم ، فبنسجل
+     * * الرقمين في الـ log عشان المحاسب يقدر يلاقيه
+     */
+    private function removeNewCommissionEntryAfterFailedReplace(LetterOfGuaranteeService $odooLetterOfGuaranteeIssuanceService, int $newJournalEntryId, int $oldJournalEntryId, int $bankStatementRecordId): void
+    {
+        try {
+            $odooLetterOfGuaranteeIssuanceService->unlink($newJournalEntryId);
+        } catch (\Throwable $rollbackFailure) {
+            Log::error('LG commission: a new Odoo entry was left behind after a failed replace', [
+                'current_account_bank_statement_id' => $bankStatementRecordId,
+                'new_journal_entry_id' => $newJournalEntryId,
+                'old_journal_entry_id' => $oldJournalEntryId,
+                'error' => $rollbackFailure->getMessage(),
+            ]);
+        }
     }
 
     /**

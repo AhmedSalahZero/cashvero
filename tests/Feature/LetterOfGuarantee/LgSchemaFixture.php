@@ -171,6 +171,9 @@ trait LgSchemaFixture
             $table->unsignedBigInteger('interest_journal_entry_id')->nullable();
             $table->string('interest_odoo_reference')->nullable();
             $table->unsignedBigInteger('interest_account_bank_statement_odoo_id')->nullable();
+            // deleteAllRelations يمسح قيود الأرباع اللي اتأكدت في Odoo مع الخطاب
+            $table->unsignedBigInteger('lg_commission_fees_journal_entry_id')->nullable();
+            $table->string('odoo_lg_commission_fees_reference')->nullable();
             $table->string('comment_en')->nullable();
             $table->string('comment_ar')->nullable();
             $table->timestamps();

@@ -8,6 +8,8 @@ use App\Support\BankStatements\GeneratedMonthEndInterestRows;
 use App\Helpers\HDate;
 use App\Interfaces\Models\Interfaces\IHaveStatement;
 use App\Traits\IsBankStatement;
+use App\Services\Api\LetterOfGuaranteeService;
+use App\Services\Api\OdooSync;
 use App\Traits\Models\HasDeleteButTriggerChangeOnLastElement;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
@@ -156,6 +158,61 @@ class CurrentAccountBankStatement extends Model  implements IHaveStatement
 
     }
 	
+
+	/**
+	 * * قيود عمولة الأرباع اللي اتأكدت في أودو بزرار Confirm. لما صفوفها
+	 * * بتتمسح (تعديل أو حذف الخطاب أو التجديد) قيودها لازم تتمسح من أودو
+	 * * كمان ، بنفس طريقة قيود الخطاب نفسه ، بدل ما تفضل في أودو من غير صف
+	 *
+	 * * بنمرر الأرقام كقيم لأن الصفوف بتتمسح قبل ما الاستدعاء يتنفذ. الصفوف
+	 * * اللي مالهاش قيد (زي صف فرق الكاش كفر بتاع التجديد) مابتتبعتش
+	 *
+	 * @param  iterable<CurrentAccountBankStatement>  $commissionRows
+	 * @param  array<int>  $alreadyUnlinkedIds  قيود بتتمسح في نفس العملية من مكان تاني (زي قيد الخطاب)
+	 */
+	public static function unlinkCommissionEntriesFromOdoo(Company $company, iterable $commissionRows, array $alreadyUnlinkedIds = []): void
+	{
+		if (! $company->hasOdooIntegrationCredentials()) {
+			return;
+		}
+		$journalEntryIds = collect($commissionRows)
+			->pluck('lg_commission_fees_journal_entry_id')
+			->filter()
+			->map(fn ($id) => (int) $id)
+			->unique()
+			->diff(array_map('intval', $alreadyUnlinkedIds));
+
+		foreach ($journalEntryIds as $journalEntryId) {
+			OdooSync::defer(function () use ($company, $journalEntryId) {
+				(new LetterOfGuaranteeService($company))->unlink($journalEntryId);
+			}, null, 'Unlink Odoo journal entry #'.$journalEntryId);
+		}
+	}
+
+	/**
+	 * * عمولة خطاب "موقوفة" : صف عمولة inactive ، لخطاب ملغي ، وتاريخه بعد
+	 * * الإلغاء. البنك مابيخصمهاش ، فمش هتتفعّل أبدًا ولا تتحسب في أي تقرير
+	 *
+	 * * مكان واحد للقاعدة : الـ job اللي بيفعّل الصفوف ، وتقارير التدفق
+	 * * النقدي. لو الخطاب رجع Running الشرط بيقف لوحده
+	 *
+	 * * NOT EXISTS باسم بديل للجدول ، عشان التقارير عاملة join على
+	 * * letter_of_guarantee_issuances أصلًا
+	 *
+	 * @param  \Illuminate\Database\Query\Builder|\Illuminate\Database\Eloquent\Builder  $query  على current_account_bank_statements من غير alias
+	 */
+	public static function excludeStoppedLgCommissions($query): void
+	{
+		$query->whereNotExists(function ($stopped) {
+			$stopped->select(DB::raw(1))
+				->from('letter_of_guarantee_issuances as stopped_lg')
+				->whereColumn('stopped_lg.id', 'current_account_bank_statements.letter_of_guarantee_issuance_id')
+				->where('current_account_bank_statements.is_commission_fees', 1)
+				->where('current_account_bank_statements.is_active', 0)
+				->where('stopped_lg.status', LetterOfGuaranteeIssuance::CANCELLED)
+				->whereColumn('current_account_bank_statements.date', '>', 'stopped_lg.cancellation_date');
+		});
+	}
 
 	public static function updateNextRows(CurrentAccountBankStatement $model):string 
 	{

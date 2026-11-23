@@ -7,6 +7,7 @@ use App\Enums\LgTypes;
 use App\Models\CashExpense;
 use App\Models\Cheque;
 use App\Models\Contract;
+use App\Models\CurrentAccountBankStatement;
 use App\Models\ForeignExchangeRate;
 use App\Models\LetterOfCreditIssuance;
 use App\Models\LetterOfGuaranteeIssuance;
@@ -997,6 +998,11 @@ final class CashFlowContractDetailPeriodBatchLoader
              */
             ->leftJoin('partners', 'partners.id', '=', 'letter_of_guarantee_issuances.partner_id')
             ->selectRaw('letter_of_guarantee_issuances.lg_type as lg_type, credit as paid_amount, financial_institution_accounts.currency as currency, current_account_bank_statements.date as movement_date, letter_of_guarantee_issuances.lg_code as lg_code, partners.name as partner_name')
+            /**
+             * * عمولة خطاب ملغي بعد إلغائه مش هتتخصم ، فمش بتتحسب هنا
+             * * (نفس قاعدة كشف الحساب)
+             */
+            ->tap(fn ($query) => CurrentAccountBankStatement::excludeStoppedLgCommissions($query))
             ->get();
 
         foreach ($feeRows as $row) {

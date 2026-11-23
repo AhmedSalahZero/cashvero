@@ -5,6 +5,7 @@ namespace App\Services\Reports;
 use App\Enums\LcTypes;
 use App\Enums\LgTypes;
 use App\Models\Contract;
+use App\Models\CurrentAccountBankStatement;
 use App\Models\ForeignExchangeRate;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -194,6 +195,11 @@ class CashFlowContractPeriodSupplementBatchLoader
             })
             ->whereIn('letter_of_guarantee_issuances.contract_id', $contractIds)
             ->groupBy('letter_of_guarantee_issuances.lg_type', 'financial_institution_accounts.currency', 'current_account_bank_statements.date')
+            /**
+             * * عمولة خطاب ملغي بعد إلغائه مش هتتخصم ، فمش بتتحسب هنا
+             * * (نفس قاعدة كشف الحساب)
+             */
+            ->tap(fn ($query) => CurrentAccountBankStatement::excludeStoppedLgCommissions($query))
             ->get();
 
         foreach ($feeRows as $row) {

@@ -36,7 +36,13 @@ class ReactiveCurrentAccountStatement implements ShouldQueue
      */
     public function handle()
     {
-		$inActiveCurrentAccountBankStatements = CurrentAccountBankStatement::withoutGlobalScope('only_active')->where('is_active',0)->where('date','<=',now()->format('Y-m-d'))->where('company_id',$this->company_id)->orderByRaw('date asc , id asc')->get();
+		$inActiveCurrentAccountBankStatements = CurrentAccountBankStatement::withoutGlobalScope('only_active')->where('is_active',0)->where('date','<=',now()->format('Y-m-d'))->where('company_id',$this->company_id)
+		/**
+		 * * عمولة خطاب ملغي وتاريخها بعد الإلغاء : البنك مابيخصمهاش. لو
+		 * * الخطاب رجع Running الشرط ده بيقف لوحده وبتتفعّل عادي
+		 */
+		->tap(fn ($query) => CurrentAccountBankStatement::excludeStoppedLgCommissions($query))
+		->orderByRaw('date asc , id asc')->get();
 		foreach($inActiveCurrentAccountBankStatements as $inActiveCurrentAccountBankStatement){
 			$inActiveCurrentAccountBankStatement->update([
 				'is_active'=>1 

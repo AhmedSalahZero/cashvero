@@ -5249,5 +5249,8 @@
     "The selected beneficiary is invalid.": "المستفيد المختار غير صحيح.",
     "The beneficiary :name is not linked to Odoo. Add it in Odoo, run \"Read Odoo Partners\", then select it again.": "المستفيد :name غير مرتبط بأودو. أضفه في أودو، ثم اعمل \"Read Odoo Partners\"، ثم اختاره مرة أخرى.",
     "This company is linked to Odoo. Partners can only be added in Odoo and then loaded with \"Read Odoo Partners\".": "هذه الشركة مرتبطة بأودو. لا يمكن إضافة العملاء والموردين والشركاء إلا من أودو، ثم قراءتهم بـ \"Read Odoo Partners\".",
-    "Your account is not linked to Odoo, so this change can not be made. Please ask your admin to add your Odoo credentials": "حسابك غير مربوط بأودو، ولا يمكن تنفيذ هذا التعديل. اطلب من مسؤول النظام إضافة بيانات أودو لحسابك"
+    "Your account is not linked to Odoo, so this change can not be made. Please ask your admin to add your Odoo credentials": "حسابك غير مربوط بأودو، ولا يمكن تنفيذ هذا التعديل. اطلب من مسؤول النظام إضافة بيانات أودو لحسابك",
+    "This commission is not linked to a letter of guarantee, so it can not be edited here": "هذه العمولة غير مرتبطة بخطاب ضمان، ولا يمكن تعديلها من هنا",
+    "Odoo did not accept the commission change, so the amount and date were not changed. Please try again": "أودو لم يقبل تعديل العمولة، فلم يتم تغيير المبلغ والتاريخ. حاول مرة أخرى",
+    "This commission is being changed right now. Please try again in a moment": "هذه العمولة يتم تعديلها الآن. حاول مرة أخرى بعد لحظات"
 }

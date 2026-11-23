@@ -1182,6 +1182,7 @@ class LetterOfGuaranteeIssuanceController
            'status' => $letterOfGuaranteeIssuanceStatus,
            'cancellation_date'=>null
         ]);
+        $letterOfGuaranteeIssuance->reactivateDueCommissionRows();
 
         /**
          * * الخطاب اللي لسه مش مفعّل اتلغى من غير حركات ، فمفيش حاجة ترجع غير
@@ -1318,6 +1319,7 @@ class LetterOfGuaranteeIssuanceController
                'status' => $letterOfGuaranteeIssuanceStatus,
                'cancellation_date'=>$cancellationDate
             ]);
+            $letterOfGuaranteeIssuance->deactivateCommissionRowsAfter($cancellationDate);
 
             /**
              * * الخطاب اللي لسه مش مفعّل مالوش رصيد و لا كاش كفر و لا قيد في
@@ -1435,6 +1437,7 @@ class LetterOfGuaranteeIssuanceController
             'amount'=>$decreaseAmount,
             'company_id'=>$company->id
         ]);
+        $letterOfGuaranteeIssuance->recalculateCommissionRowsAfter($decreaseDate);
         $partnerName = $letterOfGuaranteeIssuance->getBeneficiaryName();
         $transactionName = $letterOfGuaranteeIssuance->getTransactionName();
         $lgCode = $letterOfGuaranteeIssuance->getLgCode();
@@ -1484,11 +1487,17 @@ class LetterOfGuaranteeIssuanceController
 
         $decreaseDate = Carbon::make($request->get('decrease_date', now()->format('Y-m-d')))->format('Y-m-d');
         $decreaseAmount = $request->get('amount_to_be_decreased', 0);
+        $oldDecreaseDate = Carbon::make($lgAdvancedPaymentHistory->date)->format('Y-m-d');
         $lgAdvancedPaymentHistory->update([
             'amount'=>$decreaseAmount ,
             'date'=>$decreaseDate
         ]);
         $letterOfGuaranteeIssuance = $lgAdvancedPaymentHistory->letterOfGuaranteeIssuance;
+        /**
+         * * من الأقدم بين التاريخ القديم والجديد : لو التخفيض اتأخر ، الأرباع
+         * * اللي بقت قبله ترجع على المبلغ الكامل
+         */
+        $letterOfGuaranteeIssuance->recalculateCommissionRowsAfter(min($oldDecreaseDate, $decreaseDate));
         $financialInstitutionId = $letterOfGuaranteeIssuance->financial_institution_id ;
         /**
          * @var LetterOfGuaranteeIssuanceAdvancedPaymentHistory $lgAdvancedPaymentHistory
@@ -1532,6 +1541,7 @@ class LetterOfGuaranteeIssuanceController
         OdooSync::transaction(function () use ($lgAdvancedPaymentHistory) {
             $lgAdvancedPaymentHistory->deleteAllRelations();
             $lgAdvancedPaymentHistory->delete();
+            $lgAdvancedPaymentHistory->letterOfGuaranteeIssuance->recalculateCommissionRowsAfter(Carbon::make($lgAdvancedPaymentHistory->date)->format('Y-m-d'));
         });
         return redirect()->route('view.letter.of.guarantee.issuance', ['company'=>$company->id,'active'=>$lgAdvancedPaymentHistory->letterOfGuaranteeIssuance->getLgType()])->with('success',__('Data Store Successfully'));
     

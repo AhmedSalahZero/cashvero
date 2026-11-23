@@ -241,7 +241,8 @@ function submitInterest() {
                                 </td>
                                 <td v-if="showReviewedAndActionsColumns" class="px-3 py-2.5 text-center">
                                     <div class="flex items-center justify-center gap-1">
-                                        <button v-if="row.isCommissionFees" @click="openFeesModal(row)" class="cvr-action-btn" :title="$t('Edit Commission Fees')">✏️</button>
+                                        <!-- عمولة الاعتماد (LC) في نفس الكشف ومالهاش خطاب ضمان ، والتعديل ده لخطاب الضمان بس -->
+                                        <button v-if="row.isCommissionFees && row.letterOfGuaranteeIssuanceId" @click="openFeesModal(row)" class="cvr-action-btn" :title="$t('Edit Commission Fees')">✏️</button>
                                         <button v-if="row.interestType === 'end_of_month' || row.interestType === 'end_of_month_final'" @click="openInterestModal(row)" class="cvr-action-btn" :title="$t('Edit End-of-Month Interest')">✏️</button>
                                     </div>
                                 </td>
