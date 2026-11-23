@@ -1103,6 +1103,18 @@ class LetterOfGuaranteeIssuanceController
             // return redirect()->route('view.letter.of.guarantee.issuance', ['company'=>$company->id,'active'=>$request->get('lg_type', $letterOfGuaranteeIssuance->getLgType())])->with('success', __('Data Store Successfully'));
         }
         /**
+         * * الـ facility لازم تتفحص قبل المسح : storeWithinTransaction بيرجّع
+         * * رد عادي (مش exception) لما مايلاقيهاش ، فالـ transaction كانت
+         * * بتتحفظ والخطاب القديم بيتمسح نهائي من غير ما يتعمل غيره. نفس
+         * * الرد اللي هناك
+         */
+        if ($source == LetterOfGuaranteeIssuance::LG_FACILITY && is_null(LetterOfGuaranteeFacility::find($request->get('lg_facility_id')))) {
+            if ($request->header('X-Inertia')) {
+                return redirect()->back()->with('error', __('No Available Letter Of Guarantee Facility Found !'));
+            }
+            return response()->json(['status'=>false,'message'=>__('No Available Letter Of Guarantee Facility Found !')]);
+        }
+        /**
          * * لو هو
          * * opening
          * * يبقي هنحذف اللي عملناه في اودو
