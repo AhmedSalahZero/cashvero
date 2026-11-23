@@ -8,6 +8,7 @@ use App\Models\CurrentAccountBankStatement;
 use App\Models\FinancialInstitutionAccount;
 use App\Models\LetterOfGuaranteeIssuance;
 use App\Models\LgRenewalDateHistory;
+use App\Services\Api\OdooSync;
 use App\Support\LetterOfGuarantee\LgRenewalTerms;
 use App\Traits\GeneralFunctions;
 use Carbon\Carbon;
@@ -208,7 +209,16 @@ class LetterOfGuaranteeIssuanceRenewalDateController
 	{
 		return $this->renderPage($company, $letterOfGuaranteeIssuance, null);
     }
+	/**
+	 * * إضافة التجديد وتعديله وحذفه : الحفظ عندنا كله في transaction واحدة ،
+	 * * ونداءات أودو (رسوم التجديد وقيود الأرباع) بتتنفذ بعد ما يخلص. قبل
+	 * * كده أي فشل في النص كان بيسيب تجديد متحفظ نصه ، ومسح رسوم التجديد من
+	 * * أودو كان بيحصل قبل ما حذف الخطاب يخلص
+	 */
 	public function store(StoreLgRenewalDateRequest $request, Company $company, LetterOfGuaranteeIssuance $letterOfGuaranteeIssuance){
+		return OdooSync::transaction(fn () => $this->storeWithinTransaction($request, $company, $letterOfGuaranteeIssuance));
+	}
+	protected function storeWithinTransaction(StoreLgRenewalDateRequest $request, Company $company, LetterOfGuaranteeIssuance $letterOfGuaranteeIssuance){
 
 		/**
 		 * * التجديد بيرحّل عمولة و مصاريف تجديد ، و خطاب الدفعة المقدمة اللي
@@ -340,6 +350,9 @@ class LetterOfGuaranteeIssuanceRenewalDateController
 		return $this->renderPage($company, $letterOfGuaranteeIssuance, $LgRenewalDateHistory);
 	}
 	public function update(StoreLgRenewalDateRequest $request , Company $company ,  LetterOfGuaranteeIssuance $letterOfGuaranteeIssuance  , LgRenewalDateHistory $LgRenewalDateHistory){
+		return OdooSync::transaction(fn () => $this->updateWithinTransaction($request, $company, $letterOfGuaranteeIssuance, $LgRenewalDateHistory));
+	}
+	protected function updateWithinTransaction(StoreLgRenewalDateRequest $request , Company $company ,  LetterOfGuaranteeIssuance $letterOfGuaranteeIssuance  , LgRenewalDateHistory $LgRenewalDateHistory){
 		$date = $request->get('renewal_date') ;
 		$renewalFeesAmount = number_unformat($request->get('fees_amount',0));
 		$date = explode('/',$date);
@@ -392,8 +405,7 @@ class LetterOfGuaranteeIssuanceRenewalDateController
 			'renewal_date'=>$renewalDate ,
 			'fees_amount'=>$renewalFeesAmount
 		]);
-		$LgRenewalDateHistory->unlinkRenewalFeesForOddo();
-		$LgRenewalDateHistory->handleRenewalFeesForOdoo($renewalFeesAmount,$expiryDate);
+		$LgRenewalDateHistory->replaceRenewalFeesInOdoo($renewalFeesAmount,$expiryDate);
 		$letterOfGuaranteeIssuance->update([
 			'renewal_date'=>$renewalDate
 		]);
@@ -403,6 +415,10 @@ class LetterOfGuaranteeIssuanceRenewalDateController
 		
 	}
 	public function destroy( Company $company ,  LetterOfGuaranteeIssuance $letterOfGuaranteeIssuance , LgRenewalDateHistory $LgRenewalDateHistory)
+	{
+		return OdooSync::transaction(fn () => $this->destroyWithinTransaction($company, $letterOfGuaranteeIssuance, $LgRenewalDateHistory));
+	}
+	protected function destroyWithinTransaction( Company $company ,  LetterOfGuaranteeIssuance $letterOfGuaranteeIssuance , LgRenewalDateHistory $LgRenewalDateHistory)
 	{
 		
 		/**
