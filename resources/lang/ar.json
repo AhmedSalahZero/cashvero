@@ -5248,5 +5248,6 @@
     "← Back to Bank Interest, Commissions & Charges Analysis": "← العودة إلى تحليل الفوائد والعمولات والمصاريف البنكية",
     "The selected beneficiary is invalid.": "المستفيد المختار غير صحيح.",
     "The beneficiary :name is not linked to Odoo. Add it in Odoo, run \"Read Odoo Partners\", then select it again.": "المستفيد :name غير مرتبط بأودو. أضفه في أودو، ثم اعمل \"Read Odoo Partners\"، ثم اختاره مرة أخرى.",
-    "This company is linked to Odoo. Partners can only be added in Odoo and then loaded with \"Read Odoo Partners\".": "هذه الشركة مرتبطة بأودو. لا يمكن إضافة العملاء والموردين والشركاء إلا من أودو، ثم قراءتهم بـ \"Read Odoo Partners\"."
+    "This company is linked to Odoo. Partners can only be added in Odoo and then loaded with \"Read Odoo Partners\".": "هذه الشركة مرتبطة بأودو. لا يمكن إضافة العملاء والموردين والشركاء إلا من أودو، ثم قراءتهم بـ \"Read Odoo Partners\".",
+    "Your account is not linked to Odoo, so this change can not be made. Please ask your admin to add your Odoo credentials": "حسابك غير مربوط بأودو، ولا يمكن تنفيذ هذا التعديل. اطلب من مسؤول النظام إضافة بيانات أودو لحسابك"
 }

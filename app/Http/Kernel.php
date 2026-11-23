@@ -82,6 +82,10 @@ class Kernel extends HttpKernel
 		 */
 		'permission'      => \App\Http\Middleware\RequirePermission::class,
 		'noLocalPartnersForOdoo' => \App\Http\Middleware\PreventLocalPartnerCreationForOdooCompanies::class,
+		/**
+		 * * عمليات خطاب الضمان : شركة مربوطة بأودو ومستخدم مالوش بيانات أودو
+		 */
+		'lgOdooUser' => \App\Http\Middleware\RequireOdooUserForOdooCompanyLetterOfGuarantee::class,
 
     ];
 }
