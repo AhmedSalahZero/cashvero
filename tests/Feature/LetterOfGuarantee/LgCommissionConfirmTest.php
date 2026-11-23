@@ -140,6 +140,45 @@ class LgCommissionConfirmTest extends LgCommissionTestCase
         $this->assertSame(5100.0, (float) $second->fresh()->credit);
     }
 
+    /**
+     * * الخطاب بيتنقل مع صف أول ربع بس. لو اتنقل مع ربع تاني ، صفحة تغيير
+     * * تاريخ الرصيد الافتتاحي هتسيب قيد الربع التاني في أودو على إنه قيد
+     * * الخطاب ، وحذف الخطاب مش هيمسح قيد الإصدار مرة واحدة زي ما هو متوقع
+     */
+    public function test_replacing_the_entry_of_another_quarter_leaves_the_lg_on_its_own_entry(): void
+    {
+        $lg = $this->issue($this->pastLg());
+        $issuanceEntryId = (int) $lg->commission_fees_journal_entry_id;
+        $issuanceReference = $lg->odoo_commission_fees_reference;
+        $second = $this->commissionRows($lg)->get(1);
+
+        $this->confirm($second, 5000)->assertSessionMissing('fail');
+        $this->confirm($second->fresh(), 5100)->assertSessionMissing('fail');
+
+        $this->assertCount(1, $this->odoo->unlinked, 'the second quarter entry was replaced');
+        $this->assertNotSame($issuanceEntryId, $this->odoo->unlinked[0]);
+        $lg->refresh();
+        $this->assertSame($issuanceEntryId, (int) $lg->commission_fees_journal_entry_id);
+        $this->assertSame($issuanceReference, $lg->odoo_commission_fees_reference);
+    }
+
+    /** خطاب قديم : صفه الأول بياخد قيد بأول Confirm ، والتاني بيبدله من غير ما يلمس قيد الخطاب */
+    public function test_an_old_lg_first_quarter_confirmed_twice_leaves_the_lg_on_its_own_entry(): void
+    {
+        $lg = $this->pastLg(['commission_fees_journal_entry_id' => 555, 'odoo_commission_fees_reference' => 'OLD/555']);
+        $this->storeCommissionRows($lg);
+        $first = $this->commissionRows($lg)->first();
+
+        $this->confirm($first, 5000)->assertSessionMissing('fail');
+        $rowEntry = (int) $first->fresh()->lg_commission_fees_journal_entry_id;
+        $this->confirm($first->fresh(), 5100)->assertSessionMissing('fail');
+
+        $this->assertSame([$rowEntry], $this->odoo->unlinked);
+        $lg->refresh();
+        $this->assertSame(555, (int) $lg->commission_fees_journal_entry_id);
+        $this->assertSame('OLD/555', $lg->odoo_commission_fees_reference);
+    }
+
     public function test_the_entry_goes_to_odoo_with_the_new_amount_and_date(): void
     {
         $lg = $this->issue($this->pastLg());
