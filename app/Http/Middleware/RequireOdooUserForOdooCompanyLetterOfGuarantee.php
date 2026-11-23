@@ -38,9 +38,9 @@ class RequireOdooUserForOdooCompanyLetterOfGuarantee
 
         /**
          * * صفحات Vue (Inertia) مابتقراش JSON ، فبتاخد redirect و fail زي
-         * * PreventLocalPartnerCreationForOdooCompanies. الفورمز اللي لسه
-         * * Blade بتبعت AJAX وبتستنى نفس شكل رد "No Available Letter Of
-         * * Guarantee Facility Found"
+         * * PreventLocalPartnerCreationForOdooCompanies. طلبات AJAX التانية
+         * * (زي رفع ملف الـ import) بتستنى JSON ، فبتاخد نفس شكل رد "No
+         * * Available Letter Of Guarantee Facility Found"
          */
         $isInertia = (bool) $request->header('X-Inertia');
         if (! $isInertia && ($request->ajax() || $request->expectsJson())) {

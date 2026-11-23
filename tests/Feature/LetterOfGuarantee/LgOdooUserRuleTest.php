@@ -82,7 +82,7 @@ class LgOdooUserRuleTest extends LgCommissionTestCase
         return ['company' => $this->company->id, 'letterOfGuaranteeIssuance' => $this->lg->id, 'source' => self::SOURCE];
     }
 
-    /** الفورمز اللي لسه Blade بتبعت AJAX وبتستنى JSON */
+    /** طلب AJAX مش Inertia (زي رفع ملف الـ import) بيستنى JSON */
     private function ajaxHeaders(): array
     {
         return ['X-Requested-With' => 'XMLHttpRequest'];
