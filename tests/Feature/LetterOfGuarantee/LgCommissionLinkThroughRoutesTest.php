@@ -79,6 +79,40 @@ class LgCommissionLinkThroughRoutesTest extends LgCommissionTestCase
         $this->assertTrue($rows->slice(1)->every(fn ($row) => is_null($row->lg_commission_fees_journal_entry_id)));
     }
 
+    private function unlinkAttemptsOf(int $journalEntryId): int
+    {
+        // كل مسح بيبدأ بقراية القيد ، فعدد القرايات = عدد محاولات المسح
+        return collect($this->odoo()->calls)->filter(fn (array $call) => ($call['args'][3] ?? null) === 'account.move'
+            && ($call['args'][4] ?? null) === 'read'
+            && (int) ($call['args'][5][0][0] ?? 0) === $journalEntryId)->count();
+    }
+
+    /**
+     * * Confirm على أول ربع بيبدّل قيد الخطاب نفسه ، فالخطاب والصف بيشاوروا
+     * * على القيد الجديد ، وحذف الخطاب بعدين بيمسحه مرة واحدة
+     */
+    public function test_deleting_after_confirming_the_first_quarter_unlinks_its_new_entry_once(): void
+    {
+        $this->post(route('store.letter.of.guarantee.issuance', ['company' => $this->company->id, 'source' => self::SOURCE]), $this->payload(), $this->inertia());
+        $lg = $this->latestLg();
+        $first = $this->commissionRows($lg)->first();
+        $this->post(route('update.commission.fees', ['company' => $this->company->id]), [
+            'statement_model_name' => 'CurrentAccountBankStatement',
+            'statement_id' => $first->id,
+            'credit' => '1400',
+            'date' => $first->date,
+        ], $this->inertia())->assertSessionMissing('fail');
+        $newEntryId = $this->odoo->lastCreatedJournalEntryId();
+        $this->assertSame($newEntryId, (int) $lg->fresh()->commission_fees_journal_entry_id);
+
+        $this->delete(route('delete.letter.of.guarantee.issuance', ['company' => $this->company->id, 'letterOfGuaranteeIssuance' => $lg->id, 'source' => self::SOURCE]), [], $this->inertia())
+            ->assertSessionMissing('fail');
+
+        $this->assertNull(LetterOfGuaranteeIssuance::find($lg->id));
+        $this->assertContains($newEntryId, $this->odoo->unlinked);
+        $this->assertSame(1, $this->unlinkAttemptsOf($newEntryId));
+    }
+
     public function test_editing_unlinks_the_old_entry_once_and_links_the_new_one(): void
     {
         $this->post(route('store.letter.of.guarantee.issuance', ['company' => $this->company->id, 'source' => self::SOURCE]), $this->payload(), $this->inertia());
@@ -91,11 +125,7 @@ class LgCommissionLinkThroughRoutesTest extends LgCommissionTestCase
 
         $new = $this->latestLg();
         $this->assertNotSame($old->id, $new->id, 'edit deletes and saves the LG again');
-        // كل مسح بيبدأ بقراية القيد ، فعدد القرايات = عدد محاولات المسح
-        $unlinkAttempts = collect($this->odoo()->calls)->filter(fn (array $call) => ($call['args'][3] ?? null) === 'account.move'
-            && ($call['args'][4] ?? null) === 'read'
-            && (int) ($call['args'][5][0][0] ?? 0) === $oldEntryId)->count();
-        $this->assertSame(1, $unlinkAttempts, 'the old entry is unlinked once, not once for the LG and once for the row');
+        $this->assertSame(1, $this->unlinkAttemptsOf($oldEntryId), 'the old entry is unlinked once, not once for the LG and once for the row');
         $this->assertContains($oldEntryId, $this->odoo->unlinked);
         $newEntryId = (int) $new->commission_fees_journal_entry_id;
         $this->assertNotSame($oldEntryId, $newEntryId);

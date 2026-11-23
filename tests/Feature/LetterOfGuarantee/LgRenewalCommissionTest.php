@@ -10,14 +10,12 @@ use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
- * * عمولة التجديد ومشاكل التجديد القديمة
+ * * عمولة التجديد
  *
- * * م1 : تخفيض وبعده تجديد : أرباع التجديد كانت بتطلع على المبلغ الكامل
- * *      (خطاب 124 : 76,915.44 بدل 27,148.67)
- * * م2 : تجديد بيتضاف لخطاب ملغي : أرباعه اللي بعد الإلغاء كانت بتتخصم
- * *      (خطاب 134 : اتلغى 16:14 ، واتجدد 18:13 ، فاتخصم 1,838.91)
- * * (أ) : حذف خطاب اتجدد كان بيضرب 500
- * * (ب) : تعديل أو حذف تجديد من غير Odoo كان بيضرب 500
+ * * تخفيض وبعده تجديد : أرباع التجديد كانت بتطلع على المبلغ الكامل
+ * * (مثال : 76,915.44 بدل 27,148.67)
+ * * تجديد لخطاب ملغي : أرباعه اللي بعد الإلغاء كانت بتتخصم
+ * * حذف خطاب اتجدد : قيود أرباع الإصدار والتجديد بتتمسح من أودو مرة واحدة
  */
 class LgRenewalCommissionTest extends LgCommissionTestCase
 {
@@ -35,8 +33,8 @@ class LgRenewalCommissionTest extends LgCommissionTestCase
         parent::tearDown();
     }
 
-    /** خطاب 124 : 12,819,240 بعمولة 76,915.44 ، اتصدر من 14 شهر وانتهى من شهرين */
-    private function lg124(array $attributes = []): LetterOfGuaranteeIssuance
+    /** خطاب مبلغه 12,819,240 بعمولة 76,915.44 ، اتصدر من 14 شهر وانتهى من شهرين */
+    private function bigLg(array $attributes = []): LetterOfGuaranteeIssuance
     {
         $lg = $this->makeLg(array_merge([
             'issuance_date' => now()->subMonths(14)->format('Y-m-d'),
@@ -84,11 +82,11 @@ class LgRenewalCommissionTest extends LgCommissionTestCase
         return $this->commissionRows($lg)->where('lg_renewal_date_history_id', $renewalId)->values();
     }
 
-    /* ───────────── م1 : تخفيض وبعده تجديد ───────────── */
+    /* ───────────── تخفيض وبعده تجديد ───────────── */
 
     public function test_a_renewal_after_a_decrease_uses_the_remaining_amount(): void
     {
-        $lg = $this->lg124();
+        $lg = $this->bigLg();
         $this->decreaseRecord($lg, now()->subMonths(6)->format('Y-m-d'), 8294461.75);
 
         $this->renew($lg, now()->addMonths(10))->assertSessionHasNoErrors();
@@ -102,7 +100,7 @@ class LgRenewalCommissionTest extends LgCommissionTestCase
 
     public function test_editing_a_renewal_after_a_decrease_keeps_the_remaining_amount(): void
     {
-        $lg = $this->lg124();
+        $lg = $this->bigLg();
         $this->renew($lg, now()->addMonths(10));
         $renewal = $this->latestRenewal($lg);
         $this->decreaseRecord($lg, now()->subMonths(6)->format('Y-m-d'), 8294461.75);
@@ -124,7 +122,7 @@ class LgRenewalCommissionTest extends LgCommissionTestCase
 
     public function test_a_renewal_without_decreases_uses_the_full_amount(): void
     {
-        $lg = $this->lg124();
+        $lg = $this->bigLg();
 
         $this->renew($lg, now()->addMonths(10))->assertSessionHasNoErrors();
 
@@ -132,11 +130,11 @@ class LgRenewalCommissionTest extends LgCommissionTestCase
         $this->assertSame([76915.44], $renewalRows->map(fn ($row) => round((float) $row->credit, 2))->unique()->values()->all());
     }
 
-    /* ───────────── م2 : تجديد لخطاب ملغي ───────────── */
+    /* ───────────── تجديد لخطاب ملغي ───────────── */
 
     public function test_a_renewal_added_to_a_cancelled_lg_does_not_charge_after_the_cancellation(): void
     {
-        $lg = $this->lg124([
+        $lg = $this->bigLg([
             'status' => LetterOfGuaranteeIssuance::CANCELLED,
             'cancellation_date' => now()->subMonths(3)->format('Y-m-d'),
         ]);
@@ -154,7 +152,7 @@ class LgRenewalCommissionTest extends LgCommissionTestCase
 
     public function test_a_renewal_quarter_on_the_cancellation_date_is_kept(): void
     {
-        $lg = $this->lg124([
+        $lg = $this->bigLg([
             'status' => LetterOfGuaranteeIssuance::CANCELLED,
             'cancellation_date' => now()->subMonths(2)->format('Y-m-d'),
         ]);
@@ -168,18 +166,18 @@ class LgRenewalCommissionTest extends LgCommissionTestCase
 
     public function test_a_renewal_of_a_running_lg_keeps_past_quarters_active(): void
     {
-        $lg = $this->lg124();
+        $lg = $this->bigLg();
 
         $this->renew($lg, now()->addMonths(10))->assertSessionHasNoErrors();
 
         $this->assertSame(1, (int) $this->renewalRows($lg, $this->latestRenewal($lg)->id)->first()->is_active);
     }
 
-    /* ───────────── (أ) حذف خطاب اتجدد ───────────── */
+    /* ───────────── حذف خطاب اتجدد ───────────── */
 
     public function test_a_renewed_lg_can_be_deleted_and_each_confirmed_entry_is_unlinked_once(): void
     {
-        $lg = $this->lg124(['commission_fees_journal_entry_id' => 700, 'odoo_commission_fees_reference' => 'FAKE/700']);
+        $lg = $this->bigLg(['commission_fees_journal_entry_id' => 700, 'odoo_commission_fees_reference' => 'FAKE/700']);
         $this->renew($lg, now()->addMonths(10));
         $issuanceRow = $this->commissionRows($lg)->whereNull('lg_renewal_date_history_id')->first();
         $renewalRow = $this->renewalRows($lg, $this->latestRenewal($lg)->id)->first();
@@ -226,11 +224,11 @@ class LgRenewalCommissionTest extends LgCommissionTestCase
 
     /**
      * * القاعدة الموحدة : في شركة عندها Odoo المستخدم اللي مالوش بيانات Odoo
-     * * بيتمنع برسالة ، بدل 500 (قبل كده) أو التعديل من غير Odoo
+     * * بيتمنع برسالة ، بدل التعديل عندنا من غير Odoo (قبل كده)
      */
-    public function test_a_user_without_odoo_credentials_is_stopped_with_a_message_not_a_500(): void
+    public function test_a_user_without_odoo_credentials_is_stopped_with_a_message(): void
     {
-        $lg = $this->lg124();
+        $lg = $this->bigLg();
         $this->renew($lg, now()->addMonths(10));
         $renewal = $this->latestRenewal($lg);
         $this->actingAs($this->makeLgUser(withOdooCredentials: false));

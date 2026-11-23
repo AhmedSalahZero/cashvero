@@ -11,7 +11,7 @@ use App\Services\Reports\CashFlowContractPeriodSupplementBatchLoader;
 use Illuminate\Support\Facades\DB;
 
 /**
- * * م3 : تقرير التدفق النقدي كان بيحسب كل صفوف العمولة (active و inactive)
+ * * تقرير التدفق النقدي كان بيحسب كل صفوف العمولة (active و inactive)
  * * من غير ما يبص على حالة الخطاب. بعد إصلاح الإلغاء ، الربع اللي بعد
  * * الإلغاء بيفضل inactive للأبد وكشف الحساب مابيخصمهوش ، فالتقرير لازم
  * * مايحسبهوش هو كمان. غير كده الاتنين بيختلفوا

@@ -10,10 +10,10 @@ use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
- * * الإلغاء : الأرباع اللي تاريخها بعد تاريخ الإلغاء ماتتخصمش (خطاب 134
- * *           اتلغى 2025-10-06 واتخصم منه 1,838.91 يوم 2025-10-14)
- * * التخفيض : الأرباع اللي بعد التخفيض تتحسب على المتبقي (خطاب 124 اتصلح
- * *           بالإيد على 27,148.67 بدل 76,915.44)
+ * * الإلغاء : الأرباع اللي تاريخها بعد تاريخ الإلغاء ماتتخصمش (مثال : خطاب
+ * *           اتلغى 6 أكتوبر واتخصم منه ربع 14 أكتوبر)
+ * * التخفيض : الأرباع اللي بعد التخفيض تتحسب على المتبقي (مثال :
+ * *           27,148.67 بدل 76,915.44)
  * * الربع المتأكد في أودو مايتغيرش تلقائي في الحالتين
  */
 class LgCommissionCancelAndDecreaseTest extends LgCommissionTestCase
@@ -136,7 +136,7 @@ class LgCommissionCancelAndDecreaseTest extends LgCommissionTestCase
     }
 
     /**
-     * * ر5 : إلغاء بتاريخ قديم وقّف ربع فات ميعاده ، وبعدين الخطاب رجع
+     * * إلغاء بتاريخ قديم وقّف ربع فات ميعاده ، وبعدين الخطاب رجع
      * * Running : الربع يرجع يتحسب على طول ، من غير ما نستنى حد يفتح
      * * الصفحة الرئيسية
      */
@@ -179,8 +179,8 @@ class LgCommissionCancelAndDecreaseTest extends LgCommissionTestCase
 
     /* ───────────── التخفيض ───────────── */
 
-    /** خطاب 124 : 12,819,240 بعمولة 76,915.44 (0.6%) */
-    private function lg124(array $attributes = []): LetterOfGuaranteeIssuance
+    /** خطاب مبلغه 12,819,240 بعمولة 76,915.44 (0.6%) */
+    private function bigLg(array $attributes = []): LetterOfGuaranteeIssuance
     {
         return $this->quarterlyLg(10, 15, array_merge([
             'lg_amount' => 12819240,
@@ -207,7 +207,7 @@ class LgCommissionCancelAndDecreaseTest extends LgCommissionTestCase
 
     public function test_quarters_after_a_decrease_use_the_remaining_amount(): void
     {
-        $lg = $this->lg124();
+        $lg = $this->bigLg();
 
         $this->decrease($lg, now()->subMonths(5)->format('Y-m-d'), 8294461.75);
 
@@ -216,7 +216,7 @@ class LgCommissionCancelAndDecreaseTest extends LgCommissionTestCase
 
     public function test_a_decrease_on_the_quarter_date_counts_for_that_quarter(): void
     {
-        $lg = $this->lg124();
+        $lg = $this->bigLg();
 
         $this->decrease($lg, $this->commissionRows($lg)->get(2)->date, 8294461.75);
 
@@ -225,7 +225,7 @@ class LgCommissionCancelAndDecreaseTest extends LgCommissionTestCase
 
     public function test_each_quarter_uses_the_amount_remaining_on_its_date(): void
     {
-        $lg = $this->lg124();
+        $lg = $this->bigLg();
 
         $this->decrease($lg, now()->subMonths(8)->format('Y-m-d'), 2819240);   // يتبقى 10,000,000
         $this->decrease($lg, now()->subMonths(2)->format('Y-m-d'), 5000000);   // يتبقى 5,000,000
@@ -235,7 +235,7 @@ class LgCommissionCancelAndDecreaseTest extends LgCommissionTestCase
 
     public function test_the_minimum_still_applies_after_a_decrease(): void
     {
-        $lg = $this->lg124(['min_lg_commission_fees' => 30000]);
+        $lg = $this->bigLg(['min_lg_commission_fees' => 30000]);
 
         $this->decrease($lg, now()->subMonths(5)->format('Y-m-d'), 8294461.75);
 
@@ -244,7 +244,7 @@ class LgCommissionCancelAndDecreaseTest extends LgCommissionTestCase
 
     public function test_a_quarter_confirmed_in_odoo_is_not_recalculated(): void
     {
-        $lg = $this->lg124();
+        $lg = $this->bigLg();
         DB::table('current_account_bank_statements')->where('id', $this->commissionRows($lg)->get(3)->id)->update(['lg_commission_fees_journal_entry_id' => 321]);
 
         $this->decrease($lg, now()->subMonths(5)->format('Y-m-d'), 8294461.75);
@@ -254,7 +254,7 @@ class LgCommissionCancelAndDecreaseTest extends LgCommissionTestCase
 
     public function test_a_future_quarter_stays_inactive_after_recalculation(): void
     {
-        $lg = $this->lg124();
+        $lg = $this->bigLg();
 
         $this->decrease($lg, now()->subMonths(5)->format('Y-m-d'), 8294461.75);
 
@@ -263,7 +263,7 @@ class LgCommissionCancelAndDecreaseTest extends LgCommissionTestCase
 
     public function test_a_renewal_quarter_after_the_decrease_is_recalculated(): void
     {
-        $lg = $this->lg124();
+        $lg = $this->bigLg();
         $renewalId = (int) DB::table('lg_renewal_date_histories')->insertGetId([
             'company_id' => $this->company->id,
             'letter_of_guarantee_issuance_id' => $lg->id,
@@ -322,9 +322,33 @@ class LgCommissionCancelAndDecreaseTest extends LgCommissionTestCase
         $this->assertSame([1000.0, 500.0, 500.0, 500.0, 900.0, 900.0, 900.0, 900.0], $this->credits($lg));
     }
 
+    /**
+     * * تعديل تخفيض لخطاب الـ facility بتاعته اتمسحت : التعديل بيرجع برسالة
+     * * فشل ، فالأرباع ماتتغيرش
+     */
+    public function test_a_decrease_edit_that_fails_on_a_missing_facility_leaves_the_quarters(): void
+    {
+        $lg = $this->bigLg(['source' => LetterOfGuaranteeIssuance::LG_FACILITY, 'lg_facility_id' => null]);
+        $history = LetterOfGuaranteeIssuanceAdvancedPaymentHistory::create([
+            'letter_of_guarantee_issuance_id' => $lg->id,
+            'company_id' => $this->company->id,
+            'date' => now()->subMonths(2)->format('Y-m-d'),
+            'amount' => 8294461.75,
+        ]);
+        $creditsBefore = $this->credits($lg);
+
+        $this->post(route('advanced.lg.payment.edit.amount.to.be.decreased', [
+            'company' => $this->company->id,
+            'lgAdvancedPaymentHistory' => $history->id,
+            'source' => LetterOfGuaranteeIssuance::LG_FACILITY,
+        ]), ['decrease_date' => now()->subMonths(8)->format('Y-m-d'), 'amount_to_be_decreased' => 8294461.75])->assertSessionHas('fail');
+
+        $this->assertSame($creditsBefore, $this->credits($lg));
+    }
+
     public function test_moving_a_decrease_earlier_recalculates_from_the_new_date(): void
     {
-        $lg = $this->lg124();
+        $lg = $this->bigLg();
         $history = $this->decrease($lg, now()->subMonths(2)->format('Y-m-d'), 8294461.75);
 
         $this->post(route('advanced.lg.payment.edit.amount.to.be.decreased', [
@@ -338,7 +362,7 @@ class LgCommissionCancelAndDecreaseTest extends LgCommissionTestCase
 
     public function test_moving_a_decrease_later_restores_the_quarters_before_it(): void
     {
-        $lg = $this->lg124();
+        $lg = $this->bigLg();
         $history = $this->decrease($lg, now()->subMonths(8)->format('Y-m-d'), 8294461.75);
 
         $this->post(route('advanced.lg.payment.edit.amount.to.be.decreased', [
@@ -352,7 +376,7 @@ class LgCommissionCancelAndDecreaseTest extends LgCommissionTestCase
 
     public function test_deleting_a_decrease_restores_the_original_commission(): void
     {
-        $lg = $this->lg124();
+        $lg = $this->bigLg();
         $history = $this->decrease($lg, now()->subMonths(5)->format('Y-m-d'), 8294461.75);
 
         $this->delete(route('delete.lg.advanced.payment', [

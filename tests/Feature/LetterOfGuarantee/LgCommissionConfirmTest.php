@@ -60,8 +60,8 @@ class LgCommissionConfirmTest extends LgCommissionTestCase
         $this->assertSame(4800.0, (float) $first->credit);
         $this->assertSame($this->odoo->lastCreatedJournalEntryId(), (int) $first->lg_commission_fees_journal_entry_id);
         $lg->refresh();
-        $this->assertNull($lg->commission_fees_journal_entry_id, 'the LG no longer points at the deleted entry');
-        $this->assertNull($lg->odoo_commission_fees_reference);
+        $this->assertSame($this->odoo->lastCreatedJournalEntryId(), (int) $lg->commission_fees_journal_entry_id, 'the LG points at the first quarter entry that is in Odoo now');
+        $this->assertSame($first->odoo_lg_commission_fees_reference, $lg->odoo_commission_fees_reference);
     }
 
     /**
@@ -112,8 +112,8 @@ class LgCommissionConfirmTest extends LgCommissionTestCase
     }
 
     /**
-     * * ر1 : المستخدمين بيدوسوا Confirm على أول ربع بعد الإصدار على طول بنفس
-     * * المبلغ والتاريخ (ده اللي عمل الـ 5 تكرارات). لو مفيش حاجة اتغيرت
+     * * المستخدمين بيدوسوا Confirm على أول ربع بعد الإصدار على طول بنفس
+     * * المبلغ والتاريخ (وده كان بيعمل قيد مكرر). لو مفيش حاجة اتغيرت
      * * والصف عليه قيد ، مفيش حاجة تتبعت لأودو خالص
      */
     public function test_confirming_without_any_change_sends_nothing_to_odoo(): void
@@ -142,7 +142,7 @@ class LgCommissionConfirmTest extends LgCommissionTestCase
     }
 
     /**
-     * * ر3 : ربع تاريخه قبل بداية الربط ومالوش قيد : يتحفظ عندنا بس ، زي
+     * * ربع تاريخه قبل بداية الربط ومالوش قيد : يتحفظ عندنا بس ، زي
      * * الإصدار والتجديد والإلغاء
      */
     public function test_a_quarter_before_the_integration_start_is_saved_locally_only(): void

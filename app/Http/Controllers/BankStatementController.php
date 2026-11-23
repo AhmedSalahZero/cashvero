@@ -763,8 +763,9 @@ class BankStatementController
      * * من أودو
      *
      * * أول فترة في الخطاب الجديد قيدها متسجل على الخطاب وعلى الصف بنفس
-     * * الرقم ، فلما يتمسح بيتفضّى من الخطاب كمان ، عشان حذف الخطاب بعدين
-     * * مايحاولش يمسح قيد مش موجود
+     * * الرقم ، فلما يتبدل بيتبدل على الخطاب كمان : الخطاب يفضل شايل قيد
+     * * عمولته اللي في أودو. حذف الخطاب بيمسحه مرة واحدة ، وصفحة تغيير
+     * * تاريخ الرصيد الافتتاحي بتسيبه زي قيد الخطاب
      *
      * * أرقام القيود بتتكتب بـ DB::table عشان مالهاش علاقة بالرصيد
      */
@@ -802,8 +803,8 @@ class BankStatementController
             }
             if ((int) $letterOfGuaranteeIssuance->commission_fees_journal_entry_id === $currentJournalEntryId) {
                 DB::table('letter_of_guarantee_issuances')->where('id', $letterOfGuaranteeIssuance->id)->update([
-                    'commission_fees_journal_entry_id' => null,
-                    'odoo_commission_fees_reference' => null,
+                    'commission_fees_journal_entry_id' => $result['journal_entry_id'],
+                    'odoo_commission_fees_reference' => $result['reference'],
                 ]);
             }
         }

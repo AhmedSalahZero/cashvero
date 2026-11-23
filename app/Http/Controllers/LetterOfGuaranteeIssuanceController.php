@@ -1493,11 +1493,6 @@ class LetterOfGuaranteeIssuanceController
             'date'=>$decreaseDate
         ]);
         $letterOfGuaranteeIssuance = $lgAdvancedPaymentHistory->letterOfGuaranteeIssuance;
-        /**
-         * * من الأقدم بين التاريخ القديم والجديد : لو التخفيض اتأخر ، الأرباع
-         * * اللي بقت قبله ترجع على المبلغ الكامل
-         */
-        $letterOfGuaranteeIssuance->recalculateCommissionRowsAfter(min($oldDecreaseDate, $decreaseDate));
         $financialInstitutionId = $letterOfGuaranteeIssuance->financial_institution_id ;
         /**
          * @var LetterOfGuaranteeIssuanceAdvancedPaymentHistory $lgAdvancedPaymentHistory
@@ -1510,6 +1505,12 @@ class LetterOfGuaranteeIssuanceController
         if ($source == LetterOfGuaranteeIssuance::LG_FACILITY && is_null($letterOfGuaranteeFacility)) {
             return redirect()->back()->with('fail', __('No Available Letter Of Guarantee Facility Found !'));
         }
+        /**
+         * * من الأقدم بين التاريخ القديم والجديد : لو التخفيض اتأخر ، الأرباع
+         * * اللي بقت قبله ترجع على المبلغ الكامل. بعد فحص الـ facility ، عشان
+         * * التعديل اللي بيرجع برسالة فشل مايغيّرش الأرباع
+         */
+        $letterOfGuaranteeIssuance->recalculateCommissionRowsAfter(min($oldDecreaseDate, $decreaseDate));
         $letterOfGuaranteeStatement = $lgAdvancedPaymentHistory->letterOfGuaranteeStatements->where('type', LetterOfGuaranteeIssuance::AMOUNT_TO_BE_DECREASED)->first();
 
         $letterOfGuaranteeStatement->handleFullDateAfterDateEdit($decreaseDate, $decreaseAmount, 0);

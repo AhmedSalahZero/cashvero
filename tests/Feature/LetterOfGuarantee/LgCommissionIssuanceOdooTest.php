@@ -12,7 +12,7 @@ use App\Services\Api\OdooSync;
  * *    قبل كده كان بيبعت lg_commission_amount بس ، فخطاب عمولته 60 وحده
  * *    الأدنى 1,250 كان بيتسجل عندنا 1,250 وفي أودو 60
  * * 2) رقم القيد بيتسجل كمان على صف أول ربع ، عشان زرار Confirm يلاقيه
- * *    ويمسحه بدل ما يعمل قيد تاني لنفس الربع (خطابي 193 و 203)
+ * *    ويمسحه بدل ما يعمل قيد تاني لنفس الربع
  */
 class LgCommissionIssuanceOdooTest extends LgCommissionTestCase
 {

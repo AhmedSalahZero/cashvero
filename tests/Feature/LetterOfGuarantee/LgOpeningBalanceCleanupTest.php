@@ -33,4 +33,32 @@ class LgOpeningBalanceCleanupTest extends LgCommissionTestCase
         $this->assertSame(['2026-07-10', '2026-10-10'], $this->commissionRows($lg)->pluck('date')->all(), 'both rows before the new date are deleted');
         $this->assertSame(700, (int) $lg->fresh()->commission_fees_journal_entry_id);
     }
+
+    /**
+     * * بعد Confirm على أول ربع ، قيده الجديد هو قيد عمولة الخطاب ، فبيفضل
+     * * في أودو برضه
+     */
+    public function test_a_confirmed_first_quarter_keeps_its_new_entry(): void
+    {
+        $lg = $this->makeLg([
+            'issuance_date' => '2026-01-10',
+            'commission_fees_journal_entry_id' => 700,
+            'odoo_commission_fees_reference' => 'FAKE/700',
+        ]);
+        $this->storeCommissionRows($lg);
+        $first = $this->commissionRows($lg)->first();
+        DB::table('current_account_bank_statements')->where('id', $first->id)->update(['lg_commission_fees_journal_entry_id' => 700]);
+        $this->post(route('update.commission.fees', ['company' => $this->company->id]), [
+            'statement_model_name' => 'CurrentAccountBankStatement',
+            'statement_id' => $first->id,
+            'credit' => '5200',
+            'date' => $first->date,
+        ])->assertSessionMissing('fail');
+        $newEntryId = $this->odoo->lastCreatedJournalEntryId();
+
+        (new OpeningBalanceDateCleanupService($this->company, '2026-06-01'))->run();
+
+        $this->assertSame([700], $this->odoo->unlinked, 'only the replaced entry is gone, by Confirm');
+        $this->assertNotContains($newEntryId, $this->odoo->unlinked);
+    }
 }

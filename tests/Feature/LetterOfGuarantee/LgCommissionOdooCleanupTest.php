@@ -10,7 +10,6 @@ use Illuminate\Support\Facades\DB;
  * * لما الخطاب أو التجديد يتعدل أو يتمسح ، صفوف العمولة بتتمسح عندنا.
  * * قيود الأرباع اللي اتأكدت في أودو لازم تتمسح معاها ، بنفس طريقة قيود
  * * الخطاب نفسه ، بدل ما تفضل في أودو من غير صف
- * * (زي QNB1/2026/00295 بتاع خطاب 199)
  */
 class LgCommissionOdooCleanupTest extends LgCommissionTestCase
 {
