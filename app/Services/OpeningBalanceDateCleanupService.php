@@ -7,6 +7,7 @@ use App\Models\Company;
 use App\Models\CurrentAccountBankStatement;
 use App\Models\FullySecuredOverdraftBankStatement;
 use App\Models\LcOverdraftBankStatement;
+use App\Models\LetterOfGuaranteeIssuance;
 use App\Models\OverdraftAgainstAssignmentOfContractBankStatement;
 use App\Models\OverdraftAgainstCommercialPaperBankStatement;
 use App\Models\User;
@@ -217,10 +218,20 @@ class OpeningBalanceDateCleanupService
         $kept = [];
         $lgService = null;
         $cashExpenseService = null;
+        /**
+         * * قيد عمولة إصدار الخطاب الجديد متسجل كمان على صف أول ربع (عشان
+         * * Confirm يستبدله). ده قيد الخطاب نفسه ، زي قيد رسوم الإصدار
+         * * والكاش كفر ، فمش بيتمسح هنا ، زي ما كان قبل كده
+         */
+        $lgOwnCommissionEntryIds = LetterOfGuaranteeIssuance::whereIn('id', $linkedRows->pluck('letter_of_guarantee_issuance_id')->filter()->unique()->values())
+            ->whereNotNull('commission_fees_journal_entry_id')
+            ->pluck('commission_fees_journal_entry_id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
 
         foreach ($linkedRows as $row) {
             try {
-                if ($row->lg_commission_fees_journal_entry_id) {
+                if ($row->lg_commission_fees_journal_entry_id && ! in_array((int) $row->lg_commission_fees_journal_entry_id, $lgOwnCommissionEntryIds, true)) {
                     $lgService ??= new LetterOfGuaranteeService($this->company, $user);
                     $lgService->unlink((int) $row->lg_commission_fees_journal_entry_id);
                 }
