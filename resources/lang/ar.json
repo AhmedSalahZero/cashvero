@@ -3243,6 +3243,8 @@
     "Rejected Cheques": "الشيكات المرفوضة",
     "Remaining to Invoice": "المتبقي للفوترة",
     "Renewal Date Must Be Greater Than Expiry Date": "يجب أن يكون تاريخ التجديد بعد تاريخ الانتهاء",
+    "Renewal Date Must Be Greater Than Issuance Date": "يجب أن يكون تاريخ التجديد بعد تاريخ الإصدار",
+    "Renewal Date Must Be Greater Than Activation Date": "يجب أن يكون تاريخ التجديد بعد تاريخ التفعيل",
     "Renewal For Time Deposit": "تجديد وديعة لأجل",
     "Revenues": "الإيرادات",
     "Role created successfully": "تم إنشاء الدور بنجاح",

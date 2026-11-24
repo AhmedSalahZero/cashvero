@@ -15,6 +15,7 @@ use App\Models\LetterOfGuaranteeIssuance;
 use App\Models\Partner;
 use App\Models\SalesOrder;
 use App\Models\TimeOfDeposit;
+use App\Rules\LgRenewalDateOrderRule;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Validator;
 
@@ -237,7 +238,9 @@ class LgIssuanceImportTemplateService
             'activation_date' => 'exclude_unless:lg_type,'.LgTypes::ADVANCED_PAYMENT_LGS.'|nullable|date|after_or_equal:issuance_date|before_or_equal:today',
             'issuance_date' => 'required|date',
             'lg_duration_months' => 'required|numeric|min:1',
-            'renewal_date' => 'required|date',
+            // Same order rule as the issuance form: after the issuance date, and for an Advance Payment LG after
+            // its activation date. bail so a missing or unreadable date gives one reason, not two.
+            'renewal_date' => ['bail', 'required', 'date', new LgRenewalDateOrderRule($row['lg_type'] ?? null, $row['issuance_date'] ?? null, $row['activation_date'] ?? null)],
             'lg_amount' => 'required|numeric|gt:0',
             'lg_currency' => 'required|string',
             'lg_commission_rate' => 'nullable|numeric|min:0',

@@ -4,6 +4,7 @@ import { router, Link, usePage } from '@inertiajs/vue3'
 import AppLayout from '@/Layouts/AppLayout.vue'
 import FormErrorSummary from '@/Components/FormErrorSummary.vue'
 import { todayDate } from '@/composables/today'
+import { minRenewalDate } from './lgDates'
 import { buildContractsForCustomer, normalizeFkId } from './lgFormIds'
 /* أقصى تاريخ مسموح بيه لحركة فلوس فعلية — النهاردة.
    الحماية الحقيقية على السيرفر في الـ Form Request. */
@@ -621,6 +622,7 @@ function submit() {
               <input
                 v-model="form.renewal_date"
                 type="date"
+                :min="minRenewalDate(form.issuance_date, form.activation_date, isAdvancedPayment)"
                 class="cvr-input w-full px-3 py-2 rounded" />
             </div>
             <div>

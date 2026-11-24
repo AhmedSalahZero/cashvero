@@ -7,6 +7,7 @@ use App\Models\LetterOfGuaranteeIssuance;
 use App\Rules\BeneficiaryLinkedToOdooRule;
 use App\Rules\LgContractRequiredRule;
 use App\Rules\LgIssuanceDateMatchesCategoryRule;
+use App\Rules\LgRenewalDateOrderRule;
 use App\Rules\LgTermAmountRule;
 use App\Rules\LetterOfGuaranteeFacilityRoomRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -96,6 +97,22 @@ class StoreLetterOfGuaranteeIssuanceRequest extends FormRequest
 				new LgIssuanceDateMatchesCategoryRule(
 					$this->get('category_name'),
 					$this->companyOpeningBalanceDate()
+				),
+			],
+			/**
+			 * * تاريخ التجديد (انتهاء الخطاب) مطلوب ، و لازم يكون أكبر بالظبط من تاريخ
+			 * * الاصدار ، و من تاريخ التفعيل لخطاب الدفعة المقدمة اللي اتفعّل
+			 * * bail : لو ناقص او مش تاريخ يطلع سبب واحد بس
+			 * @see \App\Rules\LgRenewalDateOrderRule
+			 */
+			'renewal_date'=>[
+				'bail',
+				'required',
+				'date',
+				new LgRenewalDateOrderRule(
+					$this->get('lg_type'),
+					$this->get('issuance_date'),
+					$this->get('activation_date')
 				),
 			],
 			/**
