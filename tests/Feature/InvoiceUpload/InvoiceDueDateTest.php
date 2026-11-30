@@ -669,4 +669,52 @@ class InvoiceDueDateTest extends TestCase
             }
         }
     }
+
+    /** Only the two known invoices change, and only while they still hold the wrong date. */
+    public function test_the_migration_repairs_invoices_4331_and_4339_only_while_they_are_wrong(): void
+    {
+        $water = ['id' => 4331, 'company_id' => 148, 'invoice_number' => '5156-5157-5158-5235', 'invoice_date' => '2026-09-11', 'invoice_due_date' => '2025-11-11'];
+        $bank = ['id' => 4339, 'company_id' => 148, 'invoice_number' => '5475', 'invoice_date' => '2026-05-05', 'invoice_due_date' => '0006-07-04'];
+        $cases = [
+            'both wrong' => [$water, $bank, ['2025-09-11', '2025-11-11'], ['2026-05-05', '2026-07-04']],
+            'already right' => [
+                ['invoice_date' => '2025-09-11'] + $water, ['invoice_due_date' => '2026-07-04'] + $bank,
+                ['2025-09-11', '2025-11-11'], ['2026-05-05', '2026-07-04'],
+            ],
+            'corrected by hand to other dates' => [
+                ['invoice_due_date' => '2026-11-10'] + $water, ['invoice_due_date' => '2026-06-01'] + $bank,
+                ['2026-09-11', '2026-11-10'], ['2026-05-05', '2026-06-01'],
+            ],
+            'other company' => [
+                ['company_id' => 5] + $water, ['company_id' => 5] + $bank,
+                ['2026-09-11', '2025-11-11'], ['2026-05-05', '0006-07-04'],
+            ],
+            'other invoice number' => [
+                ['invoice_number' => 'A'] + $water, ['invoice_number' => 'B'] + $bank,
+                ['2026-09-11', '2025-11-11'], ['2026-05-05', '0006-07-04'],
+            ],
+        ];
+        $other = $this->make('CustomerInvoice', ['invoice_number' => 'other']);
+        DB::table('customer_invoices')->where('id', $other->id)->update(['invoice_date' => '2026-09-11', 'invoice_due_date' => '2025-11-11']);
+        $first = $this->make('CustomerInvoice', ['invoice_number' => 'first']);
+        $second = $this->make('CustomerInvoice', ['invoice_number' => 'second']);
+        DB::table('customer_invoices')->where('id', $first->id)->update(['id' => 4331]);
+        DB::table('customer_invoices')->where('id', $second->id)->update(['id' => 4339]);
+        $migration = require database_path('migrations/2026_11_30_130000_fix_wrong_dates_of_invoices_4331_and_4339.php');
+
+        $dates = fn (int $id) => array_values((array) DB::table('customer_invoices')->where('id', $id)->first(['invoice_date', 'invoice_due_date']));
+        foreach ($cases as $name => [$waterRow, $bankRow, $waterDates, $bankDates]) {
+            DB::table('customer_invoices')->where('id', 4331)->update($waterRow);
+            DB::table('customer_invoices')->where('id', 4339)->update($bankRow);
+            foreach ([1, 2] as $run) {
+                $migration->up();
+                $this->assertSame($waterDates, $dates(4331), "$name 4331 run $run");
+                $this->assertSame($bankDates, $dates(4339), "$name 4339 run $run");
+            }
+        }
+        $this->assertSame(['2026-09-11', '2025-11-11'], $dates($other->id));
+
+        DB::table('customer_invoices')->whereIn('id', [4331, 4339])->delete();
+        $migration->up();
+    }
 }
