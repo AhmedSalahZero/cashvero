@@ -115,6 +115,10 @@ const totalsFor = rows => ({
     internal_settlements: sumColumn(rows, 'internal_settlements'),
     net_balance: sumColumn(rows, 'net_balance'),
 });
+/* Per card: all of its rows, whatever the search box or the page shows. */
+const cardTotals = computed(() => Object.fromEntries(
+    props.currencyCards.map(card => [card.currency, totalsFor(card.rows || [])])
+));
 const tabTotals = computed(() => totalsFor(filteredRows.value));
 const pageTotals = computed(() => totalsFor(pagedRows.value));
 const isPaginated = computed(() => filteredRows.value.length > pageSize);
@@ -328,7 +332,20 @@ function formatAmount(value) {
                     <div class="cvr-kpi-icon cvr-kpi-icon-blue">💰</div>
                     <div class="flex-1">
                         <p class="cvr-kpi-label">{{ currencyLabel(card.currency) }}</p>
-                        <p class="cvr-kpi-value" :style="{ color: balanceColorVar(card.total) }">{{ formatAmount(card.total) }}</p>
+                        <dl class="mt-1">
+                            <div class="flex items-baseline justify-between gap-3 flex-wrap">
+                                <dt class="text-xs cvr-text-muted">{{ $t('Invoices') }}</dt>
+                                <dd class="text-sm font-semibold cvr-num cvr-text-primary">{{ formatAmount(cardTotals[card.currency].invoices) }}</dd>
+                            </div>
+                            <div class="flex items-baseline justify-between gap-3 flex-wrap mt-1">
+                                <dt class="text-xs cvr-text-muted">{{ $t('Down Payments') }}</dt>
+                                <dd class="text-sm font-semibold cvr-num cvr-text-primary">{{ formatAmount(cardTotals[card.currency].down_payments) }}</dd>
+                            </div>
+                            <div class="flex items-baseline justify-between gap-3 flex-wrap mt-1 pt-1 border-t cvr-border">
+                                <dt class="text-xs cvr-text-muted">{{ $t('Net Balance') }}</dt>
+                                <dd class="cvr-kpi-value" :style="{ color: balanceColorVar(card.total) }">{{ formatAmount(card.total) }}</dd>
+                            </div>
+                        </dl>
                         <div v-if="card.all_invoices_url" class="flex gap-2 mt-2 flex-wrap">
                             <Link :href="card.all_invoices_url" class="cvr-btn-secondary px-2 py-1 rounded border text-xs whitespace-nowrap">{{ $t('All Invoices') }}</Link>
                             <Link :href="card.coming_dues_url" class="cvr-btn-primary px-2 py-1 rounded text-xs whitespace-nowrap">{{ $t('Coming Dues') }}</Link>
