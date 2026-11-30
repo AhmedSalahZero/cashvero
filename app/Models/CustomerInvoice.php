@@ -192,6 +192,7 @@ class CustomerInvoice extends Model implements IInvoice
 	const DOWN_PAYMENT_SETTLEMENT_MODEL_NAME ='DownPaymentSettlement';
 	const DOWN_PAYMENT_SETTLEMENT_TABLE_NAME ='down_payment_settlements';
 	const SO_OR_PO_NUMBER ='sales_order_number';
+	const DUE_DAYS_COLUMN = 'expected_collection_days';
     protected $guarded = [];
 
 	public function getClientDisplayName()

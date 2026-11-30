@@ -8,6 +8,7 @@ use App\Models\CachingCompany;
 use App\Models\Company;
 use App\Models\LastUploadFileName;
 use App\Models\TablesField;
+use App\Support\Invoices\InvoiceDueDate;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Collection;
@@ -82,10 +83,19 @@ class ImportData implements
 
 	private $userId='';
 
+	/**
+	 * Fields read by header although the company's template does not list
+	 * them. Never guessed by position: they have no position in the template.
+	 *
+	 * @var list<string>
+	 */
+	protected array $fieldsNotInTemplate = [];
+
 	// private $rows = 0 ;
 
-	public function __construct($company_id, $format, $model, $modelFields, $jobId, $userId,$uploadModelName)
+	public function __construct($company_id, $format, $model, $modelFields, $jobId, $userId,$uploadModelName, array $fieldsNotInTemplate = [])
 	{
+		$this->fieldsNotInTemplate = $fieldsNotInTemplate;
 		Self::$company_id = $company_id;
 		Self::$static_model = $model;
 		$this->modelFields = $modelFields;
@@ -285,6 +295,8 @@ class ImportData implements
 		 * meant for it.
 		 */
 		$fileHasHeaders = $this->fileHasRecognisableHeaders($row_with_no_spaces);
+		$writtenInvoiceDates = [];
+		$invoiceDates = [];
 
 		foreach ($this->modelFields as $field_name => $row_name) {
 			if (is_int($row_name)) {
@@ -297,6 +309,7 @@ class ImportData implements
 					&& ! is_int($row_name)
 					&& ! $fileHasHeaders
 					&& ! in_array($field_name, $this->fieldsExcludedFromPositionalFallback(), true)
+					&& ! in_array($field_name, $this->fieldsNotInTemplate, true)
 				) {
 					$cellValue = $this->resolveImportFieldValueByPosition($row_with_no_spaces, $field_name);
 				}
@@ -305,6 +318,10 @@ class ImportData implements
 			
 					if (str_contains($field_name, 'date') || str_contains($field_name,'estimated')) {
 						$data[$field_name] = $this->dateFormatting($cellValue);
+						if (in_array($field_name, ['invoice_date', 'invoice_due_date'], true)) {
+							$writtenInvoiceDates[$field_name] = $cellValue;
+							$invoiceDates[$field_name] = $this->wasReadExactly($cellValue, $data[$field_name]) ? $data[$field_name] : 'unreadable';
+						}
 					} else {
 						$item = str_replace('\\', '', $cellValue);
 						$data[$field_name] = in_array($field_name, getImportIdentifierFieldNames(), true)
@@ -328,6 +345,15 @@ class ImportData implements
 		}
 		$data['id'] = generateIdForExcelRow($this->companyId);
 
+		if (in_array($this->uploadModelName, ['CustomerInvoice', 'SupplierInvoice'], true) && ! isMappedImportRowEmpty($data)) {
+			$dateValidations = $this->validateInvoiceDates($data, $invoiceDates, $writtenInvoiceDates);
+			if (count($dateValidations)) {
+				return [
+					'validations' => [$rowId => $dateValidations],
+				];
+			}
+		}
+
 		if ($this->uploadModelName === 'ContractLoanSchedule') {
 			$contractValidations = $this->validateContractLoanScheduleImportRow($data, $rowId);
 			if (count($contractValidations)) {
@@ -338,6 +364,48 @@ class ImportData implements
 		}
 
 		return $data;
+	}
+
+	/**
+	 * Every uploaded invoice needs a real invoice date, and a due date that is
+	 * either real or can be worked out from the days.
+	 *
+	 * The failed-rows page shows the template's columns only, so a field the
+	 * template does not list is reported on the template's first column.
+	 *
+	 * @param  array<string, mixed>  $dates  as they were read
+	 * @param  array<string, mixed>  $written  as they are in the file
+	 * @return array<string, array{value: string, message: string}>
+	 */
+	protected function validateInvoiceDates(array $data, array $dates, array $written): array
+	{
+		$daysField = ('\\App\\Models\\'.$this->uploadModelName)::DUE_DAYS_COLUMN;
+		$errors = InvoiceDueDate::errors($dates['invoice_date'] ?? null, $dates['invoice_due_date'] ?? null, $data[$daysField] ?? null, $daysField);
+		$templateFields = array_values(array_diff($this->getImportableFieldOrder(), $this->fieldsNotInTemplate));
+		$validations = [];
+
+		foreach ($errors as $field => $message) {
+			$shownOn = in_array($field, $templateFields, true) ? $field : ($templateFields[0] ?? $field);
+			$header = snakeToCamel($shownOn);
+			$label = $shownOn === $field ? '' : __(snakeToCamel($field)).': ';
+			$earlier = isset($validations[$header]) ? $validations[$header]['message'].' ' : '';
+			$validations[$header] = [
+				'value' => (string) ($written[$field] ?? $data[$field] ?? ''),
+				'message' => $earlier.$label.$message,
+			];
+		}
+
+		return $validations;
+	}
+
+	/** False when the text was not a date, or PHP rolled it over (45-13-2026 → 2027-02-14). */
+	protected function wasReadExactly($cellValue, ?string $date): bool
+	{
+		if ($date === null) {
+			return false;
+		}
+
+		return is_numeric($cellValue) || (date_get_last_errors()['warning_count'] ?? 0) === 0;
 	}
 
 	protected function validateContractLoanScheduleImportRow(array $data, int $rowId): array
@@ -404,7 +472,6 @@ class ImportData implements
         'Net Invoice Amount',__('Net Invoice Amount'),
         'Contracted Payment Days',__('Contracted Payment Days'),
         'Contracted Collection Days',__('Contracted Collection Days'),
-        'Invoice Due Date',__('Invoice Due Date')
     ];
 }
 

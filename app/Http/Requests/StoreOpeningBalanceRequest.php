@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Rules\ValidAmountRule;
+use App\Rules\ValidInvoiceDateRule;
 use Illuminate\Foundation\Http\FormRequest;
 
 class StoreOpeningBalanceRequest extends FormRequest
@@ -23,6 +24,7 @@ class StoreOpeningBalanceRequest extends FormRequest
 
         return [
 			'date'=>'required',
+			'opening-balances.*.invoice_due_date'=>['nullable',new ValidInvoiceDateRule],
             'cash-in-safe.*.received_branch_id'=>'required',
             'cash-in-safe.*.received_amount'=>['required',new ValidAmountRule],
             'cash-in-safe.*.currency'=>'required|string',

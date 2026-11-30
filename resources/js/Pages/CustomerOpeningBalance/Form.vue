@@ -238,7 +238,7 @@ const errors = computed(() => page.props.errors || {});
                             </div>
                             <div>
                                 <label class="cvr-form-label">{{ $t('Due Date') }}</label>
-                                <input v-model="row.invoice_due_date" type="date" class="cvr-input w-full px-2 py-1.5 rounded text-sm" />
+                                <input v-model="row.invoice_due_date" type="date" min="2000-01-01" max="2100-12-31" class="cvr-input w-full px-2 py-1.5 rounded text-sm" />
                             </div>
                         </div>
                         <div class="flex justify-end mt-3">

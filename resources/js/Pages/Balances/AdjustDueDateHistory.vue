@@ -116,7 +116,7 @@ function destroyRow() {
                     </div>
                     <div>
                         <label class="cvr-form-label">{{ $t('Adjusted Collection Date') }} *</label>
-                        <input v-model="form.due_date" type="date" required class="cvr-input w-full px-3 py-2 rounded" />
+                        <input v-model="form.due_date" type="date" min="2000-01-01" max="2100-12-31" required class="cvr-input w-full px-3 py-2 rounded" />
                         <p v-if="form.errors.due_date" class="text-xs text-red-500 mt-1">{{ form.errors.due_date }}</p>
                     </div>
                 </div>

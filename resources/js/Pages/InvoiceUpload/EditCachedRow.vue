@@ -108,7 +108,7 @@ function submit() {
                             <option v-for="acc in accountNumberOptions" :key="acc" :value="acc">{{ acc }}</option>
                         </select>
 
-                        <input v-else v-model="form[f.field]" :type="f.type" class="cvr-input w-full px-3 py-2 rounded" />
+                        <input v-else v-model="form[f.field]" :type="f.type" :min="f.min" :max="f.max" class="cvr-input w-full px-3 py-2 rounded" />
 
                         <p v-if="form.errors[f.field]" class="text-xs text-red-500 mt-1">{{ form.errors[f.field] }}</p>
                     </div>

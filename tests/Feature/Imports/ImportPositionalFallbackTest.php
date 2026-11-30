@@ -244,13 +244,14 @@ class ImportPositionalFallbackTest extends TestCase
         foreach (array_values(self::FILE_ROW) as $index => $value) {
             $row['col_'.$index] = $value;
         }
-        // Rename just one column to something the import knows.
-        $row['Invoice Number'] = $row['col_6'];
-        unset($row['col_6']);
+        // Rename just one column to something the import knows. The invoice
+        // date, because a row without one is refused.
+        $row['Invoice Date'] = $row['col_5'];
+        unset($row['col_5']);
 
         $data = $this->map($row);
 
-        $this->assertSame('4137', $data['invoice_number'], 'matched by its header');
+        $this->assertSame('2025-10-22', $data['invoice_date'], 'matched by its header');
         $this->assertNull($data['supplier_code'], 'and nothing else is guessed by position any more');
     }
 

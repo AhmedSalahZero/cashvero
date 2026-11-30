@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Helpers\HArr;
 use App\Imports\ImportData;
+use App\Interfaces\Models\IInvoice;
 use App\Jobs\Caches\HandleBreakdownDashboardCashingJob;
 use App\Jobs\Caches\HandleCustomerDashboardCashingJob;
 use App\Jobs\Caches\HandleCustomerNatureCashingJob;
@@ -26,6 +27,7 @@ use App\Models\PurchaseOrder;
 use App\Models\SalesOrder;
 use App\Models\SupplierInvoice;
 use App\Models\User;
+use App\Support\Invoices\InvoiceDueDate;
 use Auth;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -35,6 +37,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Maatwebsite\Excel\Facades\Excel;
 use Inertia\Inertia;
 
@@ -320,6 +323,9 @@ class SalesGatheringTestController extends Controller
 			foreach ($exportable_fields as $field_name => $column_name) {
 				$salesGathering_fields[$field_name] = $column_name;
 			}
+			// بنقرا تواريخ الفاتورة و الايام من الملف حتى لو مش في التمبلت
+			$fieldsNotInTemplate = array_values(array_diff(array_keys($this->invoiceEntryFields($company, $modelName)), array_keys($exportable_fields)));
+			$salesGathering_fields = $this->invoiceEntryFields($company, $modelName) ?: $salesGathering_fields;
 			$salesGathering_fields['company_id'] = $company_id;
 			$salesGathering_fields['created_by'] = $user_id;
 			$company->deleteAllOldLastUploadFileNamesFor($modelName,LastUploadFileName::CURRENT);
@@ -364,7 +370,7 @@ class SalesGatheringTestController extends Controller
 			
 			
 			
-			$fileUpload = new  ImportData($company_id, request()->format, 'SalesGatheringTest', $salesGathering_fields, $active_job->id,auth()->user()->id,$modelName);
+			$fileUpload = new  ImportData($company_id, request()->format, 'SalesGatheringTest', $salesGathering_fields, $active_job->id,auth()->user()->id,$modelName,$fieldsNotInTemplate);
 				Excel::queueImport($fileUpload, request()->file('excel_file'))->chain([
 					new NotifyUserOfCompletedImport(request()->user(), $active_job->id,$company_id,$modelName),
 					new ShowCompletedMessageForSuccessJob($company_id, $modelName)
@@ -562,6 +568,7 @@ class SalesGatheringTestController extends Controller
 		$dateFields = ['date', 'invoice_due_date', 'invoice_date'];
 		$amountFields = ['invoice_amount', 'vat_amount', 'withhold_amount', 'collected_amount', 'paid_amount', 'net_balance', 'net_invoice_amount', 'beginning_balance', 'schedule_payment', 'cheque_amount', 'interest_amount', 'principle_amount', 'end_balance'];
 		$isContractLoanSchedule = $modelName === 'ContractLoanSchedule';
+		$exportableFields = $this->invoiceEntryFields($company, $modelName) ?: $exportableFields;
 		$fields = collect($exportableFields)->map(function ($label, $fieldName) use ($row, $dateFields, $amountFields, $isContractLoanSchedule, $company) {
 			$value = $row[$fieldName] ?? '';
 			$type = 'text';
@@ -590,7 +597,7 @@ class SalesGatheringTestController extends Controller
 				'type' => $type,
 				'value' => $value,
 				'options' => $options,
-			];
+			] + $this->invoiceDateLimits($fieldName);
 		})->values();
 
 		return Inertia::render('InvoiceUpload/EditCachedRow', [
@@ -609,7 +616,10 @@ class SalesGatheringTestController extends Controller
 	public function updateCachedRow(Request $request, Company $company, string $modelName, string $rowId)
 	{
 		$exportableFields = (new ExportTable)->customizedTableField($company, $modelName, 'selected_fields');
+		$exportableFields = $this->invoiceEntryFields($company, $modelName) ?: $exportableFields;
 		$updateData = $request->only(array_keys($exportableFields));
+
+		$this->validateInvoiceDates($modelName, array_merge($this->findCachedImportRow($company->id, $modelName, $rowId) ?? [], $updateData));
 
 		if ($modelName === 'ContractLoanSchedule') {
 			$existingRow = $this->findCachedImportRow($company->id, $modelName, $rowId) ?? [];
@@ -748,7 +758,8 @@ class SalesGatheringTestController extends Controller
 	protected function renderInvoiceForm(Company $company, string $modelName, $model)
 	{
 		$isCustomer = $modelName === 'CustomerInvoice';
-		$exportables = getExportableFieldsForModel($company->id, $modelName);
+		$exportables = $this->invoiceEntryFields($company, $modelName);
+		$daysField = ('\\App\\Models\\'.$modelName)::DUE_DAYS_COLUMN;
 
 		$dateWords = ['date', 'Date', 'Estimated'];
 		$numericFields = getNumericExportFields();
@@ -761,7 +772,7 @@ class SalesGatheringTestController extends Controller
 		$currentSalesOrderId = ($model && $isCustomer && $model->sales_order_number) ? optional(\App\Models\SalesOrder::where('company_id', $company->id)->where('so_number', $model->sales_order_number)->first())->id : null;
 		$currentPurchaseOrderId = ($model && !$isCustomer && $model->purchases_order_number) ? optional(\App\Models\PurchaseOrder::where('company_id', $company->id)->where('po_number', $model->purchases_order_number)->first())->id : null;
 
-		$fields = collect($exportables)->map(function ($label, $fieldName) use ($model, $isCustomer, $dateWords, $numericFields, $numericNegativeFields, $company, $currentContractId, $currentSalesOrderId, $currentPurchaseOrderId) {
+		$fields = collect($exportables)->map(function ($label, $fieldName) use ($model, $isCustomer, $daysField, $dateWords, $numericFields, $numericNegativeFields, $company, $currentContractId, $currentSalesOrderId, $currentPurchaseOrderId) {
 			$type = 'text';
 			$options = null;
 			$manageUrl = null;
@@ -833,6 +844,11 @@ class SalesGatheringTestController extends Controller
 				$type = 'purchase_order_select';
 				$submitField = 'purchases_order_id';
 				$value = $currentPurchaseOrderId;
+			} elseif ($fieldName === $daysField) {
+				$type = 'number';
+				// خانة الارقام مش بتعرض "10 days" ، فبنعرض الرقم نفسه
+				$hasDays = $value !== null && $value !== '';
+				$value = $hasDays ? (InvoiceDueDate::parseDays($value) ?? $value) : ($model ? $value : 0);
 			} elseif ($fieldName === 'currency') {
 				/**
 				 * Currency is chosen, not typed. It was a free-text box,
@@ -881,13 +897,15 @@ class SalesGatheringTestController extends Controller
 				'options' => $options,
 				// فين يروح يملا القايمة لو لقاها فاضية
 				'manage_url' => $manageUrl,
-			];
+			] + $this->invoiceDateLimits($fieldName);
 		})->values();
 
 		return Inertia::render('InvoiceUpload/InvoiceForm', [
 			'modelName' => $modelName,
 			'modelDisplayName' => camelToTitle($modelName),
 			'fields' => $fields,
+			'dueDaysField' => $daysField,
+			'allowDueBeforeInvoiceDate' => (bool) $model?->mayBeDueBeforeInvoiceDate(),
 			/**
 			 * The three inputs "Total Invoice Amount" is computed from.
 			 * Named here rather than assumed in the form, because which
@@ -908,6 +926,82 @@ class SalesGatheringTestController extends Controller
 			'isEdit' => (bool) $model,
 			'backUrl' => route('view.uploading', ['company' => $company->id, 'model' => $modelName]),
 		]);
+	}
+
+	/**
+	 * The company's template fields, plus the two dates and the days an
+	 * invoice can never be entered without. Empty for other upload types.
+	 *
+	 * @return array<string, string>  field name => label
+	 */
+	protected function invoiceEntryFields(Company $company, string $modelName): array
+	{
+		if (! in_array($modelName, ['CustomerInvoice', 'SupplierInvoice'], true)) {
+			return [];
+		}
+
+		$fields = getExportableFieldsForModel($company->id, $modelName);
+		foreach (['invoice_date', ('\\App\\Models\\'.$modelName)::DUE_DAYS_COLUMN, 'invoice_due_date'] as $fieldName) {
+			$fields[$fieldName] ??= snakeToCamel($fieldName);
+		}
+
+		return $fields;
+	}
+
+	/** @return array<string, string> */
+	protected function invoiceDateLimits(string $fieldName): array
+	{
+		return in_array($fieldName, ['invoice_date', 'invoice_due_date'], true)
+			? ['min' => InvoiceDueDate::MIN_DATE, 'max' => InvoiceDueDate::MAX_DATE]
+			: [];
+	}
+
+	/** @param array<string, mixed> $row */
+	protected function validateInvoiceDates(string $modelName, array $row, bool $mayBeDueBeforeInvoiceDate = false): void
+	{
+		if (! in_array($modelName, ['CustomerInvoice', 'SupplierInvoice'], true)) {
+			return;
+		}
+
+		$daysField = ('\\App\\Models\\'.$modelName)::DUE_DAYS_COLUMN;
+		$errors = InvoiceDueDate::errors($row['invoice_date'] ?? null, $row['invoice_due_date'] ?? null, $row[$daysField] ?? null, $daysField, $mayBeDueBeforeInvoiceDate);
+
+		if ($errors) {
+			throw ValidationException::withMessages($errors);
+		}
+	}
+
+	/**
+	 * The invoice number is entered once per currency, the same rule the upload
+	 * uses. Two suppliers may send the same number, so there it is per supplier.
+	 * An edit that does not touch these fields passes: old duplicates have to
+	 * stay editable.
+	 *
+	 * @param array<string, mixed> $row
+	 */
+	protected function validateInvoiceNumberIsNew(Company $company, string $modelName, array $row, $current = null): void
+	{
+		if (! in_array($modelName, ['CustomerInvoice', 'SupplierInvoice'], true) || ($row['invoice_number'] ?? '') === '') {
+			return;
+		}
+
+		$key = fn (array $values) => array_merge([
+			'invoice_number' => (string) ($values['invoice_number'] ?? ''),
+			'currency' => ($values['currency'] ?? '') === 'EUR' ? 'EURO' : (string) ($values['currency'] ?? ''),
+		], $modelName === 'SupplierInvoice' ? ['supplier_id' => (string) ($values['supplier_id'] ?? '')] : []);
+
+		if ($current && $key($current->getAttributes()) === $key($row)) {
+			return;
+		}
+
+		$exists = ('\\App\\Models\\'.$modelName)::where('company_id', $company->id)
+			->where($key($row))
+			->when($current, fn ($query) => $query->whereKeyNot($current->getKey()))
+			->exists();
+
+		if ($exists) {
+			throw ValidationException::withMessages(['invoice_number' => __('This invoice number already exists.')]);
+		}
 	}
 
 	/**
@@ -1069,6 +1163,8 @@ class SalesGatheringTestController extends Controller
 		$companyId = $company->id;
 		$class = '\App\Models\\'.$modelName ;
 		$model = new $class;
+		$this->validateInvoiceDates($modelName, $request->all());
+		$this->validateInvoiceNumberIsNew($company, $modelName, $request->all());
 		
 		/**
 		 * ⚠️ REAL BUG FIXED HERE (client-flagged): company_id was never
@@ -1214,6 +1310,11 @@ class SalesGatheringTestController extends Controller
 	{
 		$companyId = $company->id;
 		$model = ('\App\Models\\'.$modelName)::find($modelId) ;
+		if ($model) {
+			$submitted = array_merge($model->getAttributes(), $request->all());
+			$this->validateInvoiceDates($modelName, $submitted, $model instanceof IInvoice && $model->mayBeDueBeforeInvoiceDate());
+			$this->validateInvoiceNumberIsNew($company, $modelName, $submitted, $model);
+		}
 		
 		if($modelName == 'CustomerInvoice'){
 					// Same company_id fix as storeModel() — which also repairs a

@@ -4,9 +4,12 @@ namespace App\Jobs;
 
 use App\Models\CachingCompany;
 use App\Models\Contract;
+use App\Models\CustomerInvoice;
 use App\Models\Bank;
 use App\Models\FinancialInstitution;
 use App\Models\Partner;
+use App\Models\SupplierInvoice;
+use App\Support\Invoices\InvoiceDueDate;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -250,7 +253,8 @@ class SalesGatheringTestJob implements ShouldQueue
 					
 				}
 			$newItems[$key] = array_merge($value , [
-				'customer_id'=>$customerId
+				'customer_id'=>$customerId,
+				'invoice_due_date'=>InvoiceDueDate::resolve($value['invoice_date'] ?? null, $value['invoice_due_date'] ?? null, $value[CustomerInvoice::DUE_DAYS_COLUMN] ?? null),
 			]);
 			}
 			
@@ -281,7 +285,8 @@ class SalesGatheringTestJob implements ShouldQueue
 					;
 				}
 			$newItems[$key] = array_merge($value , [
-				'supplier_id'=>$supplierId
+				'supplier_id'=>$supplierId,
+				'invoice_due_date'=>InvoiceDueDate::resolve($value['invoice_date'] ?? null, $value['invoice_due_date'] ?? null, $value[SupplierInvoice::DUE_DAYS_COLUMN] ?? null),
 			]);
 			}
 			if($modelName == 'LoanSchedule'){

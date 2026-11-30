@@ -5,8 +5,10 @@ use App\Support\Instructions\PageInstructions;
 use App\Interfaces\Models\IInvoice;
 use App\Models\Company;
 use App\Models\DueDateHistory;
+use App\Support\Invoices\InvoiceDueDate;
 use App\Traits\GeneralFunctions;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 
 /**
@@ -59,6 +61,20 @@ class AdjustedDueDateHistoriesController
 		return ('App\\Models\\'.$invoiceModelName)::query()
 			->where('company_id', $company->id)
 			->findOrFail($invoiceId);
+	}
+
+	/** The submitted MM/DD/YYYY due date as Y-m-d. Refused when it is not a real date. */
+	protected function dueDateFrom(Request $request, $invoice): string
+	{
+		$parts = explode('/', (string) $request->get('due_date'));
+		$dueDate = count($parts) === 3 ? $parts[2].'-'.$parts[0].'-'.$parts[1] : '';
+		if (! InvoiceDueDate::isValidDate($dueDate)) {
+			throw ValidationException::withMessages(['due_date' => __('Please enter a correct date.')]);
+		}
+		if (! $invoice->mayBeDueBeforeInvoiceDate() && InvoiceDueDate::isBeforeInvoiceDate($dueDate, $invoice->invoice_date)) {
+			throw ValidationException::withMessages(['due_date' => __('The due date cannot be before the invoice date.')]);
+		}
+		return $dueDate;
 	}
 
 	/**
@@ -130,12 +146,7 @@ class AdjustedDueDateHistoriesController
     }
 	public function store(Request $request, Company $company, $invoiceId , $invoiceModelName){
 		$invoice = $this->findInvoice($company, $invoiceModelName, $invoiceId);
-		$date = $request->get('due_date') ;
-		$date = explode('/',$date);
-		$month = $date[0];
-		$day = $date[1];
-		$year = $date[2];
-		$dueDate = $year.'-'.$month.'-'.$day ;
+		$dueDate = $this->dueDateFrom($request, $invoice);
 		if(!$invoice->dueDateHistories->count()){
 			/**
 			 * * في حالة اول مرة هنضيف تاريخ تحصيل الفاتورة الاصلي اكنة تاريخ علشان نحتفظ بيه علشان ما يضيعش
@@ -172,13 +183,8 @@ class AdjustedDueDateHistoriesController
 		));
 	}
 	public function update(Request $request , Company $company ,  $InvoiceId , $invoiceModelName , DueDateHistory $dueDateHistory){
-		$date = $request->get('due_date') ;
-		$date = explode('/',$date);
-		$month = $date[0];
-		$day = $date[1];
-		$year = $date[2];
 		$customerInvoice = $this->findInvoice($company, $invoiceModelName, $InvoiceId);
-		$dueDate = $year.'-'.$month.'-'.$day ;
+		$dueDate = $this->dueDateFrom($request, $customerInvoice);
 		
 		$dueDateHistory->update([
 			'due_date'=>$dueDate 

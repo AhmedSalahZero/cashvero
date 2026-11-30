@@ -906,7 +906,7 @@ class BalancesController
 				'invoice_date' => $row->invoice_date,
 				'currency' => $row->currency,
 				'net_balance_formatted' => number_format($row->net_balance),
-				'invoice_due_date_formatted' => \Carbon\Carbon::make($row->invoice_due_date)->format('d-m-Y'),
+				'invoice_due_date_formatted' => $row->invoice_due_date ? \Carbon\Carbon::make($row->invoice_due_date)->format('d-m-Y') : null,
 				'status_formatted' => snakeToCamel($row->invoice_status),
 				'money_action_url' => route($moneyReceivedOrPaidUrlName, ['company' => $company->id, 'model' => $row->id]),
 			];

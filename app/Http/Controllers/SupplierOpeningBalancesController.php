@@ -8,6 +8,7 @@ use App\Models\MoneyPayment;
 use App\Models\Partner;
 use App\Models\SupplierInvoice;
 use App\Models\SupplierOpeningBalance;
+use App\Support\Invoices\InvoiceDueDate;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -301,7 +302,7 @@ public function update(Company $company, StoreOpeningBalanceRequest $request, Su
             $partnerId = $openingBalanceArr['partner_id'] ?: null ;
 			$currencyName = $openingBalanceArr['currency'];
 			$partner = Partner::find($partnerId);
-			$invoiceDueDate = Carbon::make($openingBalanceArr['invoice_due_date'])->format('Y-m-d');
+			$invoiceDueDate = InvoiceDueDate::resolve($openingBalanceDate, $openingBalanceArr['invoice_due_date'] ?? null, 0);
 			
 			
 			$invoiceNumber = $openingBalanceArr['invoice_number'];

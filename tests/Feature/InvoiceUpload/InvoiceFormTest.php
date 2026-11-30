@@ -145,6 +145,8 @@ class InvoiceFormTest extends TestCase
                 $table->string($clientColumn.'_name')->nullable();
                 $table->string('invoice_number')->nullable();
                 $table->date('invoice_date')->nullable();
+                $table->date('invoice_due_date')->nullable();
+                $table->string($clientColumn === 'customer' ? 'expected_collection_days' : 'contracted_payment_days')->nullable();
                 $table->string('currency')->nullable();
                 $table->decimal('invoice_amount', 18, 5)->default(0);
                 $table->decimal('vat_amount', 18, 5)->nullable();
@@ -295,7 +297,7 @@ class InvoiceFormTest extends TestCase
         ]);
 
         $request = $this->bindRequest(Request::create('/en/'.self::COMPANY.'/create-item/CustomerInvoice/update/'.$orphanId, 'POST', [
-            'customer_id' => self::CUSTOMER, 'invoice_number' => 'INV-ORPHAN', 'currency' => 'EGP',
+            'customer_id' => self::CUSTOMER, 'invoice_number' => 'INV-ORPHAN', 'invoice_date' => '2026-06-30', 'currency' => 'EGP',
             'invoice_amount' => 1000, 'net_invoice_amount' => 1000,
         ]));
         $this->controller()->updateModel(Company::findOrFail(self::COMPANY), $request, 'CustomerInvoice', $orphanId);

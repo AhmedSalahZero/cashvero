@@ -194,6 +194,7 @@ class SupplierInvoice extends Model implements IInvoice
 	const DOWN_PAYMENT_SETTLEMENT_MODEL_NAME ='DownPaymentMoneyPaymentSettlement';
 	const DOWN_PAYMENT_SETTLEMENT_TABLE_NAME ='down_payment_money_payment_settlements';
 	const SO_OR_PO_NUMBER ='purchases_order_number';
+	const DUE_DAYS_COLUMN = 'contracted_payment_days';
     protected $guarded = [];
 	
 	public function getClientDisplayName()

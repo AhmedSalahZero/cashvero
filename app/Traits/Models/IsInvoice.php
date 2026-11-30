@@ -6,9 +6,11 @@ use App\Models\CustomerInvoice;
 use App\Models\Deduction;
 use App\Models\DueDateHistory;
 use App\Models\SupplierInvoice;
+use App\Support\Invoices\InvoiceDueDate;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 /**
  * * للميسود المشترك بين
  * * CustomerInvoice , SupplierInvoice
@@ -16,7 +18,46 @@ use Illuminate\Support\Facades\DB;
 
 trait IsInvoice 
 {
+	/**
+	 * * تاريخ الاستحقاق مينفعش يتسجل فاضي او غلط : لو مش موجود بيتحسب من
+	 * * تاريخ الفاتورة + الايام
+	 */
+	public static function bootIsInvoice(): void
+	{
+		static::saving(function ($invoice) {
+			$loaded = $invoice->getAttributes();
+			$needed = ['invoice_date', 'invoice_due_date', self::DUE_DAYS_COLUMN];
+			// موديل متحمل بـ select ناقص : العمود مش معانا ، فمش هنكتب فوقه
+			if ($invoice->exists && count(array_intersect_key(array_flip($needed), $loaded)) < count($needed)) {
+				return;
+			}
+			$dueDate = $loaded['invoice_due_date'] ?? null;
+			if (InvoiceDueDate::isValidDate($dueDate)) {
+				return;
+			}
+			$resolved = InvoiceDueDate::resolve($loaded['invoice_date'] ?? null, $dueDate, $loaded[self::DUE_DAYS_COLUMN] ?? null);
+			if ($resolved === null) {
+				Log::warning('Invoice saved without a due date: it has no invoice date to work it out from', [
+					'model' => static::class,
+					'id' => $invoice->getKey(),
+					'company_id' => $loaded['company_id'] ?? null,
+				]);
+				return;
+			}
+			$invoice->invoice_due_date = $resolved;
+		});
+	}
+
 	
+	/**
+	 * * فواتير ارصدة اول المدة تاريخها هو يوم الرصيد مش تاريخ الفاتورة الاصلي ،
+	 * * و فواتير اودو تواريخها بتيجي منه — فالاستحقاق فيهم ممكن يكون قبلها
+	 */
+	public function mayBeDueBeforeInvoiceDate(): bool
+	{
+		return $this->opening_balance_id !== null || $this->odoo_id !== null;
+	}
+
 	public function getId(){
 		return $this->id ;
 	}
@@ -420,6 +461,12 @@ trait IsInvoice
 			$invoiceData['contract_code'] = is_null($invoiceData['contract_code'])  ? $currentInvoice->contract_code : $invoiceData['contract_code'];
 			$invoiceData['contract_name'] = is_null($invoiceData['contract_name'])  ? $currentInvoice->contract_name : $invoiceData['contract_name'];
 			$invoiceData['project_name'] = is_null($invoiceData['project_name'])  ? $currentInvoice->project_name : $invoiceData['project_name'];
+			// اودو ممكن يبعت التاريخ فاضي ، فمنمسحش تاريخ صحيح موجود عندنا
+			foreach (['invoice_date', 'invoice_due_date'] as $dateField) {
+				if (! InvoiceDueDate::isValidDate($invoiceData[$dateField]) && InvoiceDueDate::isValidDate($currentInvoice->{$dateField})) {
+					unset($invoiceData[$dateField]);
+				}
+			}
 			$currentInvoice->update($invoiceData);
 			
 			return  $currentInvoice->id ;

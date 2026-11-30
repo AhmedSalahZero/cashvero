@@ -47,6 +47,11 @@ const props = defineProps({
     /* { target, add: [...], subtract: [...] } — which fields make up
        "Total Invoice Amount". Comes from the server because the set of
        columns a company shows is configurable. */
+    /* Which field holds the days added to the invoice date when no due
+       date is chosen (customers and suppliers use different columns). */
+    /* Opening balance and Odoo invoices may be due before their date. */
+    allowDueBeforeInvoiceDate: { type: Boolean, default: false },
+    dueDaysField: { type: String, default: '' },
     totalInvoiceFormula: { type: Object, default: () => ({ target: '', add: [], subtract: [] }) },
 });
 
@@ -102,6 +107,27 @@ const totalFormulaHint = computed(() => {
     if (!added.length) return '';
     return added.join(' + ') + subtracted.map(l => ` − ${l}`).join('');
 });
+
+/* ── Invoice Due Date ──────────────────────────────────────────────
+   What the server will save when the due date is left empty. Only a
+   preview: App\Support\Invoices\InvoiceDueDate decides. */
+const expectedDueDate = computed(() => {
+    const start = String(form.invoice_date || '');
+    const days = Number(form[props.dueDaysField] || 0);
+    if (form.invoice_due_date || !/^\d{4}-\d{2}-\d{2}$/.test(start)) return '';
+    if (!Number.isInteger(days) || days < 0 || days > 3650) return '';
+    const date = new Date(`${start}T00:00:00Z`);
+    if (Number.isNaN(date.getTime())) return '';
+    date.setUTCDate(date.getUTCDate() + days);
+    const [y, m, d] = date.toISOString().slice(0, 10).split('-');
+    return `${d}-${m}-${y}`;
+});
+
+/* The due date picker starts at the invoice date; the server refuses the rest. */
+function minFor(f) {
+    const startsAtInvoiceDate = f.field === 'invoice_due_date' && !props.allowDueBeforeInvoiceDate && form.invoice_date;
+    return startsAtInvoiceDate ? form.invoice_date : f.min;
+}
 
 /* ── Cascade state — auto-fill targets matched by partial field
    name, mirroring the original's [name*="..."] selector approach. ── */
@@ -239,7 +265,9 @@ function submit() {
                             <p class="text-xs cvr-text-muted mt-1">{{ totalFormulaHint }}</p>
                         </template>
 
-                        <input v-else v-model="form[f.field]" :type="f.type" class="cvr-input w-full px-3 py-2 rounded" />
+                        <input v-else v-model="form[f.field]" :type="f.type" :min="minFor(f)" :max="f.max" class="cvr-input w-full px-3 py-2 rounded" />
+
+                        <p v-if="f.field === 'invoice_due_date' && expectedDueDate" class="text-xs cvr-text-muted mt-1">{{ $t('Left empty, it will be saved as') }} {{ expectedDueDate }}</p>
 
                         <p v-if="form.errors[f.field]" class="text-xs text-red-500 mt-1">{{ form.errors[f.field] }}</p>
                     </div>
