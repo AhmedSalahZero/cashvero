@@ -13,7 +13,8 @@ use Carbon\CarbonImmutable;
 /**
  * Medium term loans with their installment schedules: one being repaid month by month, one
  * still unused ("new", so supplier payments can be made out of it), and one settled early.
- * Leasing contracts with their cheque schedules, the passed cheques paid.
+ * Every bank that still has no loan running then gets a working capital loan signed two months ago, its
+ * passed installments paid. Leasing contracts with their cheque schedules, the passed cheques paid.
  *
  * Saved in context: loans.new => ['fi', 'id', 'number'], leasing.contracts => [['id', 'company', 'currency', 'name'], ...]
  */
@@ -47,6 +48,17 @@ class LoansStep implements DemoStep
         $early = $this->loan($context, 'misr', 'Vehicles Fleet Loan', 2400000, 24.0, $open->addDays(2), 12, 'monthly', MediumTermLoan::CONSUMPTION_EXISTING);
         $this->settlePassedInstallments($context, $early, 'misr', only: 1);
         $this->settleEarly($context, $early, 'misr');
+
+        foreach (array_keys(BanksStep::BANKS) as $index => $bank) {
+            // The loans page lists only loans ending after today (filterByLoanEndDate). A loan settled
+            // early does not count: it is closed, and drops off the page once its end date passes.
+            if (MediumTermLoan::query()->where('company_id', $context->company->id)->where('financial_institution_id', $context->get("banks.{$bank}"))
+                ->where('status', MediumTermLoan::RUNNING)->where('end_date', '>', $context->today->format('Y-m-d'))->exists()) {
+                continue;
+            }
+            $loan = $this->loan($context, $bank, BanksStep::SHORT_NAMES[$bank].' Working Capital Loan', 3000000, 23.0, $context->today->subMonths(2)->subDays($index)->max($open->addDays(10)), 12, 'monthly', MediumTermLoan::CONSUMPTION_EXISTING);
+            $this->settlePassedInstallments($context, $loan, $bank);
+        }
 
         $this->leasing($context);
     }

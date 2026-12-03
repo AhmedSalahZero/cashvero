@@ -14,7 +14,8 @@ use Carbon\CarbonImmutable;
 /**
  * LG facilities (terms for each LG type), LC facilities (unsecured and fully secured against a
  * CD), and factoring contracts (with and without recourse). One of each was renewed during the
- * year.
+ * year. Every bank that still has no LG or LC facility then gets a plain EGP one (unsecured for LCs)
+ * running a year from today; no LG or LC is issued on those.
  *
  * Saved in context: lg_facilities => [['fi', 'id', 'currency', 'limit', 'bank']], lc_facilities.{type} => [...],
  * factoring_contracts.{recourse} => ['id', 'company', 'currency', 'limit']
@@ -49,6 +50,25 @@ class TradeFacilitiesStep implements DemoStep
         $companies = $context->get('factoring_companies');
         $this->factoringContract($context, $companies[0], FactoringContract::WITH_RECOURSE, 'EGP', 12000000, 1800000, $open->subMonths(2), $this->endedDuringTheYear($context, 80), renew: true);
         $this->factoringContract($context, $companies[1], FactoringContract::WITHOUT_RECOURSE, 'EGP', 8000000, 0, $open->addDays(4), $open->addYear()->addDays(4));
+
+        $this->fillTheOtherBanks($context);
+    }
+
+    private function fillTheOtherBanks(DemoContext $context): void
+    {
+        $end = $context->today->addMonthsNoOverflow(12);
+        foreach (array_keys(BanksStep::BANKS) as $index => $bank) {
+            $fi = $context->get("banks.{$bank}");
+            $name = BanksStep::SHORT_NAMES[$bank];
+            $start = $context->openingDate->addDays(10 + $index);
+
+            if (! LetterOfGuaranteeFacility::query()->where('company_id', $context->company->id)->where('financial_institution_id', $fi)->exists()) {
+                $this->lgFacility($context, $bank, "{$name} Guarantees Line", 'EGP', 15000000, $start, $end, issueLgs: false);
+            }
+            if (! LetterOfCreditFacility::query()->where('company_id', $context->company->id)->where('financial_institution_id', $fi)->exists()) {
+                $this->lcFacility($context, $bank, "{$name} Import LC Line", LetterOfCreditFacility::UNSECURED, 'EGP', 20000000, $start, $end, issueLcs: false);
+            }
+        }
     }
 
     private function endedDuringTheYear(DemoContext $context, int $daysAfterOpening): CarbonImmutable
@@ -78,7 +98,7 @@ class TradeFacilitiesStep implements DemoStep
         ], array_keys(LgTypes::getAll()));
     }
 
-    private function lgFacility(DemoContext $context, string $bank, string $name, string $currency, float $limit, CarbonImmutable $start, CarbonImmutable $end, bool $renew = false): void
+    private function lgFacility(DemoContext $context, string $bank, string $name, string $currency, float $limit, CarbonImmutable $start, CarbonImmutable $end, bool $renew = false, bool $issueLgs = true): void
     {
         $fi = $context->get("banks.{$bank}");
         $context->client->post('store.letter.of.guarantee.facility', $context->companyRoute(['financialInstitution' => $fi]), [
@@ -104,6 +124,10 @@ class TradeFacilitiesStep implements DemoStep
             ]);
         }
 
+        if (! $issueLgs) {
+            return;
+        }
+
         $context->push('lg_facilities', ['fi' => $fi, 'id' => $id, 'currency' => $currency, 'limit' => $renew ? $limit * 1.2 : $limit, 'bank' => $bank]);
     }
 
@@ -118,7 +142,7 @@ class TradeFacilitiesStep implements DemoStep
         ], array_keys(LcTypes::getAll()));
     }
 
-    private function lcFacility(DemoContext $context, string $bank, string $name, string $type, string $currency, float $limit, CarbonImmutable $start, CarbonImmutable $end, bool $renew = false): void
+    private function lcFacility(DemoContext $context, string $bank, string $name, string $type, string $currency, float $limit, CarbonImmutable $start, CarbonImmutable $end, bool $renew = false, bool $issueLcs = true): void
     {
         $fi = $context->get("banks.{$bank}");
         $fullySecured = $type === LetterOfCreditFacility::FULLY_SECURED;
@@ -157,6 +181,10 @@ class TradeFacilitiesStep implements DemoStep
                 'notes' => 'Annual renewal.',
                 'termAndConditions' => $this->lcTerms($fullySecured),
             ]);
+        }
+
+        if (! $issueLcs) {
+            return;
         }
 
         $context->push("lc_facilities.{$type}", ['fi' => $fi, 'id' => $id, 'currency' => $currency, 'bank' => $bank]);

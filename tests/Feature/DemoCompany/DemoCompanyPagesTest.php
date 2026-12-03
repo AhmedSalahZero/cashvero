@@ -83,6 +83,42 @@ class DemoCompanyPagesTest extends DemoCompanyTestCase
         $this->assertSame([], $emptyLists, 'List pages of the demo company that show no row.');
     }
 
+    /**
+     * Mahmoud opens any bank of the demo and then any of its facility pages (from the bank's menu
+     * on the financial institutions page): the list he lands on shows at least one facility. The
+     * deposit pages open on their Running tab, and the loans page lists only loans still running.
+     */
+    public function test_every_bank_has_every_facility(): void
+    {
+        $owner = $this->makeOwner();
+        $companyId = app(DemoCompanyBuilder::class)->build(DemoScale::small())->companyId;
+
+        // page => the prop holding the list shown when the page opens
+        $pages = [
+            'view.clean.overdraft' => 'rows', 'view.fully.secured.overdraft' => 'rows', 'view.overdraft.against.commercial.paper' => 'rows',
+            'view.overdraft.against.assignment.of.contract' => 'rows', 'view.letter.of.guarantee.facility' => 'rows', 'view.letter.of.credit.facility' => 'rows',
+            'loans.index' => 'rows', 'view.time.of.deposit' => 'deposits.running', 'view.certificates.of.deposit' => 'deposits.running',
+        ];
+        $banks = DB::table('financial_institutions')->where('company_id', $companyId)->where('type', 'bank')->pluck('branch_name', 'id');
+        $this->assertCount(count(\App\Services\DemoCompany\Steps\BanksStep::BANKS), $banks);
+
+        $emptyPages = [];
+        foreach ($pages as $name => $list) {
+            foreach ($banks as $bankId => $branch) {
+                $this->app->forgetInstance('currentCompany');
+                $response = $this->actingAs($owner)->get(route($name, ['company' => $companyId, 'financialInstitution' => $bankId]));
+                $response->assertOk();
+                $rows = data_get($response->viewData('page'), "props.{$list}");
+                $this->assertIsArray($rows, "{$name} has no {$list} prop");
+                if (count($rows) === 0) {
+                    $emptyPages[] = "{$branch}: {$name}";
+                }
+            }
+        }
+
+        $this->assertSame([], $emptyPages, 'Facility pages of a demo bank that list nothing.');
+    }
+
     /** A list page whose own list is empty is caught, even though every page carries the notifications. */
     public function test_the_shared_props_do_not_count_as_listed_rows(): void
     {

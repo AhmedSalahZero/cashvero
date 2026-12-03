@@ -18,6 +18,7 @@ return [
         '/^(salesGathering|salesGatheringTest|salesGatheringImport|last\.upload\.failed|import\.)/' => 'Excel upload. Its rows land in the same tables the demo fills through the forms; the upload itself is shown live.',
         '/^result\./' => 'A report query: nothing is saved. Opened with data by DemoCompanyPagesTest.',
         '/\.calculate$/' => 'Live calculation for the form, nothing is saved.',
+        '/^print\./' => 'Prints a report the user already has on screen (PDF); nothing is saved.',
     ],
 
     /*
@@ -55,7 +56,7 @@ return [
         '/^(result|print|export)\./' => 'Report output: the report form sends the account, dates and filters it needs. The report forms themselves are opened.',
         '/^refresh\./' => 'Reloads a chart or report on a page with the dates the page sends.',
         '/^(get\.|lookup\.|generate\.|update\..*\.based\.on\.|.*\.statement\.(contracts|currencies)$)/' => 'Ajax lookup a form calls with the record chosen in it (a customer, a bank, a contract).',
-        '/^reports\.consolidated-cash-flow\.(result|export)$/' => 'Report output (same as result.*): the consolidated cash flow form sends the start and end dates.',
+        '/^reports\.consolidated-cash-flow\.(result|export|print)$/' => 'Report output (same as result.* and print.*): the consolidated cash flow form sends the start and end dates.',
         '/^withdrawals\.settlement\.banks$/' => 'Ajax lookup the withdrawals settlement report calls with the account type chosen in it.',
         '/^salesGathering\.index$/' => 'Resource route with no upload type: it falls back to "SalesGathering", which getUploadParamsFromType does not know, so it fails for every company. Nothing in the app links to it; the upload screens are reached with a type.',
     ],
