@@ -28,6 +28,7 @@ const props = defineProps({
     clients: Array, // [{id, name}]
     currencies: Object, // {code: label}
     salesOrderOrPurchaseOrderInformationText: String,
+    collectionOrPaymentDaysText: String,
     salesOrderOrPurchaseNumberText: String, // e.g. "Sales Order Number"
     salesOrderOrPurchaseNoText: String, // 'so_number' | 'po_number'
     salesOrderOrPurchaseOrderRelationName: String, // 'salesOrders' | 'purchasesOrders'
@@ -364,7 +365,7 @@ function submit() {
                                 <th class="px-2 py-2 text-start">{{ $t('Amount') }}</th>
                                 <th class="px-2 py-2 text-start">{{ $t('Start Date') }}</th>
                                 <th class="px-2 py-2 text-start">{{ $t('End Date') }}</th>
-                                <th class="px-2 py-2 text-start">{{ $t('Collection Days') }}</th>
+                                <th class="px-2 py-2 text-start">{{ collectionOrPaymentDaysText }}</th>
                             </tr>
                         </thead>
                         <tbody>

@@ -535,6 +535,8 @@ class ContractsController
 			'currencies' => getCurrencies(),
 			'salesOrderOrPurchaseOrderInformationText' => $commonVars['salesOrderOrPurchaseOrderInformationText'],
 			'salesOrderOrPurchaseNumberText' => $commonVars['salesOrderOrPurchaseNumberText'],
+			// The days after a phase ends until the money moves: collected from a customer, paid to a supplier.
+			'collectionOrPaymentDaysText' => $type === 'Supplier' ? __('Payment Days') : __('Collection Days'),
 			'salesOrderOrPurchaseNoText' => $commonVars['salesOrderOrPurchaseNoText'],
 			'salesOrderOrPurchaseOrderRelationName' => $orderRelationName,
 			'model' => $model ? [
