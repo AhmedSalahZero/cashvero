@@ -28,6 +28,9 @@ class DemoCompanyBuildTest extends DemoCompanyTestCase
         $this->assertSame('created', $result->status);
         $this->companyId = $result->companyId;
         $this->assertSame($otherRowsBefore, $this->rowsOfOtherCompanies(), 'The demo build changed rows of another company.');
+        $this->assertTrue(DB::table('invoice_deductions as demo')->join('invoice_deductions as client', 'client.invoice_id', '=', 'demo.invoice_id')
+            ->where('demo.company_id', $this->companyId)->whereIn('demo.invoice_type', ['CustomerInvoice', 'SupplierInvoice'])
+            ->where('client.invoice_type', 'ClientRecord')->exists(), 'No demo invoice with deductions shares its id with a client row, so the check above proves nothing.');
         fwrite(STDERR, sprintf("\n[demo] %d forms in %.1f s\n", $result->requests, $result->seconds));
 
         $this->checkEveryClaimedRouteWasSent($result->sentRoutes);
@@ -88,17 +91,17 @@ class DemoCompanyBuildTest extends DemoCompanyTestCase
         \Database\Factories\SupplierInvoiceFactory::new()->forCompany($company)->create();
         \Database\Factories\MoneyReceivedFactory::new()->forCompany($company)->from($customer)->cashInSafe()->create();
 
-        // The deductions screen deletes every invoice_deductions row of the invoice's id, whatever its
-        // invoice type or company (IsInvoice::deductions()->detach()). Client rows sit on every other id
-        // the demo's invoices of either kind will get, so a demo invoice edited on one of them shows in
-        // the hash below. Their invoice_type is neither model's, so no screen reads them as a deduction
-        // of a demo invoice.
+        // Customer and supplier invoices count their ids apart, and invoice_deductions tells their rows
+        // apart only by invoice_type. Client rows sit on every id the demo's invoices of either kind
+        // will get, so a demo deductions edit that deleted rows by id alone would show in the hash
+        // below. Their invoice_type is neither model's, so no screen reads them as a deduction of a
+        // demo invoice.
         $deductionId = DB::table('deductions')->insertGetId(['company_id' => $company->id, 'name' => 'Client deduction', 'created_at' => now(), 'updated_at' => now()]);
         $first = min((int) DB::table('customer_invoices')->max('id'), (int) DB::table('supplier_invoices')->max('id')) + 1;
         DB::table('invoice_deductions')->insert(array_map(fn ($invoiceId) => [
             'invoice_id' => $invoiceId, 'invoice_type' => 'ClientRecord', 'deduction_id' => $deductionId, 'amount' => 10,
             'date' => now()->format('Y-m-d'), 'company_id' => $company->id, 'created_at' => now(), 'updated_at' => now(),
-        ], range($first, $first + 1200, 2)));
+        ], range($first, $first + 1200)));
     }
 
     /**

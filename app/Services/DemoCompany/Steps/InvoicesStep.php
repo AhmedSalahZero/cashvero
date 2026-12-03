@@ -4,7 +4,6 @@ namespace App\Services\DemoCompany\Steps;
 
 use App\Models\CustomerInvoice;
 use App\Models\Deduction;
-use App\Models\InvoiceDeduction;
 use App\Models\SupplierInvoice;
 use App\Services\DemoCompany\DemoContext;
 use App\Services\DemoCompany\DemoNames;
@@ -153,12 +152,7 @@ class InvoicesStep implements DemoStep
 
         foreach (['Customer' => ['Withholding Tax 1%', 'Retention 5%', 'Stamp Duty'], 'Supplier' => ['Late Delivery Penalty']] as $side => $names) {
             $model = $side === 'Customer' ? CustomerInvoice::class : SupplierInvoice::class;
-            // The deductions screen deletes every invoice_deductions row with the invoice's id, of any
-            // invoice type and any company (IsInvoice::deductions()->detach()), and customer and supplier
-            // invoices count their ids apart. Only an invoice whose id no other row uses is edited, so a
-            // client's deductions (or the demo's own of the other kind) are never wiped.
-            $invoices = array_values(array_filter($context->get("invoices.{$side}"), fn ($i) => $i['currency'] === 'EGP' && $i['date']->lessThan($context->today->subDays(20))
-                && InvoiceDeduction::query()->where('invoice_id', $i['id'])->doesntExist()));
+            $invoices = array_values(array_filter($context->get("invoices.{$side}"), fn ($i) => $i['currency'] === 'EGP' && $i['date']->lessThan($context->today->subDays(20))));
 
             foreach (array_slice($invoices, 0, 3) as $index => $entry) {
                 $invoice = $model::query()->findOrFail($entry['id']);

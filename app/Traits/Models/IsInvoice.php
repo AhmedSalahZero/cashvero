@@ -365,7 +365,7 @@ trait IsInvoice
 	
 	public function deductions()
 	{
-		return $this->belongsToMany(Deduction::class,'invoice_deductions','invoice_id','deduction_id')->where('invoice_type',getModelNameWithoutNamespace($this))
+		return $this->belongsToMany(Deduction::class,'invoice_deductions','invoice_id','deduction_id')->wherePivot('invoice_type',getModelNameWithoutNamespace($this))
 		->withPivot([
 			'invoice_id',
 			'invoice_type',
