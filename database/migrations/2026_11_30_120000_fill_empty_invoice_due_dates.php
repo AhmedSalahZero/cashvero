@@ -32,7 +32,6 @@ return new class extends Migration
 
                 if (! $this->isUsable($row->invoice_date)) {
                     $this->say("{$label}: no invoice date, left as it is");
-
                     continue;
                 }
 
@@ -40,7 +39,6 @@ return new class extends Migration
                 DB::table($table)->where('id', $row->id)->update(['invoice_due_date' => $dueDate]);
                 $this->say("{$label}: due date ".($row->invoice_due_date ?? 'empty')." -> {$dueDate}");
             }
-
             DB::table($table)->whereNull('invoice_date')->whereNotNull('invoice_due_date')->orderBy('id')
                 ->get(['id', 'company_id', 'invoice_number'])
                 ->each(fn ($row) => $this->say("{$table} #{$row->id} (company {$row->company_id}, invoice {$row->invoice_number}): invoice date is empty, please fix it by hand"));
