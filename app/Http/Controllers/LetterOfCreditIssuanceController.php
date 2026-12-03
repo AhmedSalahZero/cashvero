@@ -176,7 +176,7 @@ class LetterOfCreditIssuanceController
      * approach is used here, matching the original's own inline
      * per-row Blade queries in cancel-issuance-modal.blade.php).
      */
-    private function buildRow(LetterOfCreditIssuance $lc, Company $company, string $source = null): array
+    private function buildRow(LetterOfCreditIssuance $lc, Company $company, ?string $source = null): array
     {
         $source = $source ?? $lc->getSource();
         $lcAmount = $lc->getLcAmount();
