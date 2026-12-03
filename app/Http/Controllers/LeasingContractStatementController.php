@@ -6,6 +6,7 @@ use App\Models\Company;
 use App\Models\LeasingCompany;
 use App\Models\LeasingContract;
 use App\Support\LeasingContractStatementData;
+use App\Traits\Reports\PrintsReport;
 use Illuminate\Http\Request;
 
 /**
@@ -33,6 +34,8 @@ use Illuminate\Http\Request;
  */
 class LeasingContractStatementController
 {
+    use PrintsReport;
+
     /**
      * Filter form: Leasing Company → Contract. Renders
      * Statements/LeasingContractStatement/Index.vue.
@@ -164,9 +167,78 @@ class LeasingContractStatementController
                     'end_date' => $endDate,
                 ])),
                 'backLabel' => __('Back to Filters'),
+                'printUrl' => self::printUrl($company, $contract, $startDate, $endDate),
                 'navUrls' => $this->navUrls($company),
             ]
         ));
+    }
+
+    /**
+     * Print the statement: the same figures and ledger as the screen, for
+     * the same period (none from the contract list, which shows the
+     * contract's whole life).
+     */
+    public function print(Company $company, Request $request)
+    {
+        $contract = LeasingContract::where('company_id', $company->id)
+            ->findOrFail($request->integer('leasing_contract_id'));
+
+        $startDate = $request->get('start_date') ?: null;
+        $endDate = $request->get('end_date') ?: null;
+        $data = LeasingContractStatementData::for($contract, $startDate, $endDate);
+        $limit = $data['contract']['limit'];
+        $format = fn ($value) => number_format((float) $value, 2);
+
+        $rows = collect($data['ledger'])->values()->map(fn (array $row, int $index) => [
+            '#' => $index + 1,
+            'Date' => $row['date_formatted'],
+            'Limit' => $limit,
+            'Beginning Balance' => $row['beginning_balance'],
+            'Debit' => $row['debit'],
+            'Credit' => $row['credit'],
+            'End Balance' => $row['end_balance'],
+            'Room' => $row['room'],
+            'Interest Paid' => $row['interest_amount'],
+            // The screen's two lines in one cell: what the movement is, then its comment.
+            'Comment' => trim(($row['is_repayment']
+                ? __('Installment repayment')
+                : __('Supplier paid by the leasing company out of this contract')).($row['comment'] ? ' — '.$row['comment'] : '')),
+        ]);
+
+        return $this->renderReportPrint(
+            company: $company,
+            title: __('Leasing Contract Statement'),
+            headings: ['#', 'Date', 'Limit', 'Beginning Balance', 'Debit', 'Credit', 'End Balance', 'Room', 'Interest Paid', 'Comment'],
+            rows: $rows,
+            meta: [
+                ['label' => __('Leasing Company'), 'value' => $contract->leasingCompany?->getName() ?? __('N/A')],
+                ['label' => __('Contract'), 'value' => $data['contract']['name']],
+                ['label' => __('Currency'), 'value' => strtoupper((string) $data['contract']['currency_formatted'])],
+                $startDate || $endDate
+                    ? $this->periodMeta($data['period']['start_formatted'] ?? '…', $data['period']['end_formatted'] ?? '…')
+                    : ['label' => __('Period'), 'value' => null],
+                ['label' => __('Contract Dates'), 'value' => $data['contract']['start_date_formatted'].' → '.$data['contract']['end_date_formatted'].' · '.$data['contract']['interest_rate_formatted']],
+                ['label' => __('Beginning Balance'), 'value' => $format($data['kpis']['beginningBalance'])],
+                ['label' => __('Drawn (Credit)'), 'value' => $format($data['kpis']['totalCredit'])],
+                ['label' => __('Principle Repaid (Debit)'), 'value' => $format($data['kpis']['totalDebit'])],
+                ['label' => __('Ending Balance'), 'value' => $format($data['kpis']['endingBalance'])],
+                ['label' => __('Available Room'), 'value' => $format($data['kpis']['availableRoom']).' '.__('of').' '.$format($limit)],
+            ],
+            numericHeadings: ['Limit', 'Beginning Balance', 'Debit', 'Credit', 'End Balance', 'Room', 'Interest Paid'],
+        );
+    }
+
+    /**
+     * Where the statement page's Print button goes, for both ways in.
+     */
+    public static function printUrl(Company $company, LeasingContract $contract, ?string $startDate = null, ?string $endDate = null): string
+    {
+        return route('print.leasing.contract.statement', array_filter([
+            'company' => $company->id,
+            'leasing_contract_id' => $contract->id,
+            'start_date' => $startDate,
+            'end_date' => $endDate,
+        ]));
     }
 
     private function navUrls(Company $company): array

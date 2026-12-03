@@ -3,7 +3,11 @@ import { ref, computed, reactive, nextTick } from 'vue';
 import { router, Link } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import { useI18n } from 'vue-i18n';
-const { t } = useI18n();
+const { t, te } = useI18n();
+/* The server names the rows in English (it compares them by those names,
+   and so does this page). They are translated only where they are shown;
+   a customer or bank name that is not a dictionary phrase stays as it is. */
+const rowLabel = (name) => (te(name) ? t(name) : name);
 
 const props = defineProps({
     company: Object,
@@ -319,16 +323,22 @@ const exportFormRef = ref(null);
 const exportPayloadJson = ref('');
 const csrfTokenValue = document.querySelector('meta[name="csrf-token"]')?.content || '';
 
-function exportExcel() {
+/* The rows of the open currency tab, the same ones the Excel export
+   has always sent. The print sheet names each breakdown row the way the
+   screen shows it (sub.label) and marks it as one, while the export keeps
+   its old key and type. */
+function matrixRows({ forPrint = false } = {}) {
     const rows = [];
     for (const row of (tablesByCurrency.value[activeTab.value] || [])) {
         let type = 'row';
         if (row.name === 'Net Cash (+/-)' || row.name === 'Accumulated Net Cash (+/-)') type = 'net';
         else if (row.highlight) type = 'total';
-        rows.push({ label: row.name, type, values: row.cells, total: row.total });
+        rows.push({ label: rowLabel(row.name), type, values: row.cells, total: row.total });
         if (row.hasSubRows) {
             for (const sub of row.subRows) {
-                rows.push({ label: `— ${sub.key}`, type: 'row', values: sub.cells, total: sub.total });
+                rows.push(forPrint
+                    ? { label: `— ${rowLabel(sub.label)}`, type: 'sub', values: sub.cells, total: sub.total }
+                    : { label: `— ${rowLabel(sub.key)}`, type: 'row', values: sub.cells, total: sub.total });
             }
         }
     }
@@ -344,28 +354,57 @@ function exportExcel() {
        Cash, or Accumulated Net Cash — whether they should count toward those is a separate
        business-logic question, not decided here, so those totals are left exactly as before. */
     const blankPeriodValues = new Array(periodLabels.value.length).fill(0);
+    const sectionLabel = (label) => (forPrint ? t(label) : label);
     if (projectionRows.in.length) {
-        rows.push({ label: 'Projected Other Cash In Items', type: 'section', values: blankPeriodValues, total: 0 });
+        rows.push({ label: sectionLabel('Projected Other Cash In Items'), type: 'section', values: blankPeriodValues, total: 0 });
         for (const row of projectionRows.in) {
             const total = row.amounts.reduce((s, v) => s + (Number(v) || 0), 0);
             rows.push({ label: row.name || '(unnamed)', type: 'row', values: row.amounts, total });
         }
     }
     if (projectionRows.out.length) {
-        rows.push({ label: 'Projected Other Cash Out Items', type: 'section', values: blankPeriodValues, total: 0 });
+        rows.push({ label: sectionLabel('Projected Other Cash Out Items'), type: 'section', values: blankPeriodValues, total: 0 });
         for (const row of projectionRows.out) {
             const total = row.amounts.reduce((s, v) => s + (Number(v) || 0), 0);
             rows.push({ label: row.name || '(unnamed)', type: 'row', values: row.amounts, total });
         }
     }
+    return rows;
+}
 
+function exportExcel() {
     exportPayloadJson.value = JSON.stringify({
         title: `${props.title} — ${activeTab.value}`,
         currency: activeTab.value,
         periodLabels: periodLabels.value,
-        rows,
+        rows: matrixRows(),
     });
     nextTick(() => exportFormRef.value?.submit());
+}
+
+/* The print sheet splits the periods into tables of twelve, so a week
+   carries its own dates: "Week 1" of two years would otherwise read the
+   same, and the Start/End Date rows of the screen are not printed. */
+const printPeriodLabels = computed(() => {
+    if (props.reportInterval !== 'weekly') return periodLabels.value;
+    return weekKeys.value.map(wk => {
+        const range = props.dates?.[wk];
+        return range ? `Week ${props.weeks[wk]} (${fmtDate(range.start_date)} – ${fmtDate(range.end_date)})` : `Week ${props.weeks[wk]}`;
+    });
+});
+
+const printFormRef = ref(null);
+const printPayloadJson = ref('');
+
+function printReport() {
+    printPayloadJson.value = JSON.stringify({
+        title: `${props.title} — ${tabLabel(activeTab.value)}`,
+        currency: activeTab.value,
+        currencyLabel: tabLabel(activeTab.value),
+        periodLabels: printPeriodLabels.value,
+        rows: matrixRows({ forPrint: true }),
+    });
+    nextTick(() => printFormRef.value?.submit());
 }
 
 /* ── Form helper — Inertia POST so flash toasts arrive on the same visit ── */
@@ -559,7 +598,8 @@ function saveProjectionTab(type) {
                     </Link>
                 </div>
                 <div class="flex items-center gap-2">
-                    <button @click="exportExcel" class="cvr-btn-secondary px-3 py-1.5 rounded border text-sm">{{ $t('Export Excel') }}</button>
+                    <button @click="exportExcel" data-test="export" class="cvr-btn-secondary px-3 py-1.5 rounded border text-sm">{{ $t('Export Excel') }}</button>
+                    <button v-if="urls.print" @click="printReport" data-test="print" type="button" class="cvr-btn-secondary px-3 py-1.5 rounded border text-sm">{{ $t('🖨️ Print') }}</button>
                     <button @click="toggleExpandAll" class="cvr-btn-secondary px-3 py-1.5 rounded border text-sm">
                         {{ expandAll ? $t('Collapse All') : $t('Expand All') }}
                     </button>
@@ -570,6 +610,11 @@ function saveProjectionTab(type) {
             <form ref="exportFormRef" :action="urls.exportExcel" method="POST" target="_blank" class="hidden">
                 <input type="hidden" name="_token" :value="csrfTokenValue" />
                 <input type="hidden" name="payload" :value="exportPayloadJson" />
+            </form>
+            <!-- Hidden form: the print sheet, from the same rows (see printReport() above) -->
+            <form v-if="urls.print" ref="printFormRef" :action="urls.print" method="POST" target="_blank" class="hidden">
+                <input type="hidden" name="_token" :value="csrfTokenValue" />
+                <input type="hidden" name="payload" :value="printPayloadJson" />
             </form>
 
             <!-- Tabs -->
@@ -617,7 +662,7 @@ function saveProjectionTab(type) {
                             <tr class="cvr-table-row cursor-pointer" :class="{ 'font-semibold cvr-summary-row': row.highlight }" @click="row.hasSubRows && toggleRow(row.key)">
                                 <td class="px-2 py-2 whitespace-nowrap">
                                     <span v-if="row.hasSubRows">{{ expandedRows.has(row.key) ? '−' : '+' }}</span>
-                                    {{ row.name }}
+                                    {{ rowLabel(row.name) }}
                                     <button v-if="row.name === 'Customers Past Due Invoices'" @click.stop="openDueInvoiceModal('CustomerInvoice')" class="cvr-btn-secondary px-2 py-0.5 rounded border text-xs ms-2">{{ $t('View') }}</button>
                                     <button v-if="row.name === 'Suppliers Past Due Invoices'" @click.stop="openDueInvoiceModal('SupplierInvoice')" class="cvr-btn-secondary px-2 py-0.5 rounded border text-xs ms-2">{{ $t('View') }}</button>
                                     <button v-if="row.name === 'Loan Past Due Installments'" @click.stop="openLoanInstallmentModal()" class="cvr-btn-secondary px-2 py-0.5 rounded border text-xs ms-2">{{ $t('View') }}</button>
@@ -633,7 +678,7 @@ function saveProjectionTab(type) {
                             </tr>
                             <tr v-if="row.hasSubRows && expandedRows.has(row.key)" v-for="sub in row.subRows" :key="row.key + ':' + sub.key" class="cvr-subrow">
                                 <td class="px-2 py-2 ps-8 whitespace-nowrap text-xs">
-                                    {{ sub.label }}
+                                    {{ rowLabel(sub.label) }}
                                     <button
                                         v-if="row.name === 'Checks Collected' && sub.checksCollectedInfo"
                                         @click.stop="openChecksCollectedModal(sub)"

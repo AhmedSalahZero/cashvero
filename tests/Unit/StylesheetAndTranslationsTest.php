@@ -131,4 +131,17 @@ class StylesheetAndTranslationsTest extends TestCase
 
         $this->assertSame([], $broken);
     }
+
+    /**
+     * "Principle" names a loan's principal on every screen that uses it (the loan statement,
+     * the loan's bank statement column). It once read «اسم الوكالة», the agency of a sales
+     * report, so the loan screens showed an agency where the principal was meant.
+     */
+    public function test_principle_reads_as_the_principal_of_a_loan(): void
+    {
+        $arabic = self::arabic();
+
+        $this->assertSame('أصل الدين', $arabic['Principle']);
+        $this->assertStringContainsString($arabic['Principle'], $arabic['Principle Amount']);
+    }
 }

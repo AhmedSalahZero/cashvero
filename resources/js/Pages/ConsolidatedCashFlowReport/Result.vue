@@ -67,7 +67,7 @@ const accumulatedTotal = computed(() => {
                 </div>
                 <div class="flex items-center gap-2">
                     <a :href="urls.exportExcel" class="cvr-btn-secondary px-3 py-1.5 rounded border text-sm">{{ $t('Export Excel') }}</a>
-                    <button type="button" @click="window.print()" class="cvr-btn-secondary px-3 py-1.5 rounded border text-sm">{{ $t('Print') }}</button>
+                    <a v-if="urls.print" :href="urls.print" target="_blank" class="cvr-btn-secondary px-3 py-1.5 rounded border text-sm">{{ $t('🖨️ Print') }}</a>
                 </div>
             </div>
 

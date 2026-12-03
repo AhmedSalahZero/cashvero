@@ -59,3 +59,45 @@ describe.each(['CustomerInvoice', 'SupplierInvoice'])('%s balance cards', (model
     expect(figures(root, 3).map(([, v]) => v)).toEqual(['100.00', '30.00', '70.00'])
   })
 })
+
+describe('the print button', () => {
+  beforeEach(() => reset())
+
+  const printLink = (root) => [...root.querySelectorAll('a')].find((a) => a.textContent.includes('Print'))
+  const withPrint = () => mount(Index, {
+    modelType: 'CustomerInvoice', title: 'T', company: { id: 1 }, customersOrSupplierText: 'Customers', customersOrSupplierStatementText: 'S',
+    mainFunctionalCurrency: 'EGP', currencyCards: cards, printUrl: '/1/customer-balances/CustomerInvoice/print',
+  })
+
+  it('prints the open tab and what the search box holds, in a new tab', async () => {
+    const root = await withPrint()
+    expect(printLink(root).getAttribute('href')).toBe('/1/customer-balances/CustomerInvoice/print?currency=EGP')
+    expect(printLink(root).getAttribute('target')).toBe('_blank')
+
+    const search = root.querySelector('input[type=text]')
+    search.value = 'Client 7'
+    search.dispatchEvent(new Event('input'))
+    await new Promise((r) => setTimeout(r))
+    expect(printLink(root).getAttribute('href')).toBe('/1/customer-balances/CustomerInvoice/print?currency=EGP&search=Client+7')
+
+    // A search that matches nothing on screen has nothing to print either
+    search.value = ' Client 7 '
+    search.dispatchEvent(new Event('input'))
+    await new Promise((r) => setTimeout(r))
+    expect(printLink(root)).toBeUndefined()
+  })
+
+  it('follows the tab that is open', async () => {
+    const root = await withPrint()
+    ;[...root.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Main Currency (EGP)').click()
+    await new Promise((r) => setTimeout(r))
+    expect(printLink(root).getAttribute('href')).toBe('/1/customer-balances/CustomerInvoice/print?currency=main_currency')
+  })
+
+  it('is not offered on a tab with nothing to print', async () => {
+    const root = await withPrint()
+    ;[...root.querySelectorAll('button')].find((b) => b.textContent.trim() === 'EURO').click()
+    await new Promise((r) => setTimeout(r))
+    expect(printLink(root)).toBeUndefined()
+  })
+})

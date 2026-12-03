@@ -127,6 +127,7 @@ class RoutePermissionMap
         'view.invoice.statement.report' => 'invoice_report.view',
         'export.invoice.report' => 'invoice_report.export',
         'print.invoice.report' => 'invoice_report.export',
+        'print.invoice.statement.report' => 'invoice_report.export',
         'export.invoice.statement.report' => 'invoice_report.export',
 
         /* ────────────────────── Money Received ──────────────────── */
@@ -276,6 +277,7 @@ class RoutePermissionMap
 
         /* ───────────── Balances / aging / effectiveness ─────────── */
         'view.balances' => ['customer_balance.view', 'supplier_balance.view'],
+        'print.balances' => ['customer_balance.export', 'supplier_balance.export'],
         // Offsetting a partner against themselves — see App\Models\InternalSettlement.
         'store.internal.settlement' => 'customer_balance.settle',
         'update.internal.settlement' => 'customer_balance.settle',
@@ -284,11 +286,14 @@ class RoutePermissionMap
         'show.total.net.balance.in' => ['customer_balance.view', 'supplier_balance.view'],
         'view.aging.analysis' => ['customer_aging.view', 'supplier_aging.view'],
         'result.aging.analysis' => ['customer_aging.view', 'supplier_aging.view'],
+        'print.aging.analysis' => ['customer_aging.export', 'supplier_aging.export'],
         'get.customers.or.suppliers.from.business.units.currencies' => ['customer_aging.view', 'supplier_aging.view'],
         'view.collections.effectiveness.index' => 'collection_effectiveness.view',
         'result.collections.effectiveness.index' => 'collection_effectiveness.view',
+        'print.collections.effectiveness.index' => 'collection_effectiveness.view',
         'view.payments.effectiveness.index' => 'payment_effectiveness.view',
         'result.payments.effectiveness.index' => 'payment_effectiveness.view',
+        'print.payments.effectiveness.index' => 'payment_effectiveness.view',
         'adjust.due.dates' => 'adjusted_due_date.view',
         'store.adjust.due.dates' => 'adjusted_due_date.create',
         'edit.adjust.due.dates' => 'adjusted_due_date.update',
@@ -400,6 +405,7 @@ class RoutePermissionMap
         'loans.update' => 'medium_term_loan.update',
         'loans.destroy' => 'medium_term_loan.delete',
         'loans.statement' => 'medium_term_loan.view',
+        'loans.statement.print' => 'medium_term_loan.export',
         'loans.schedule.destroy' => 'medium_term_loan.manage_schedule',
         'loans.early.settlement.store' => 'medium_term_loan.manage_schedule',
         'loans.early.settlement.update' => 'medium_term_loan.manage_schedule',
@@ -545,6 +551,8 @@ class RoutePermissionMap
         'factoring.statement.contracts' => 'report_factoring_statement.view',
         'view.leasing.contract.statement' => 'report_leasing_contract_statement.view',
         'result.leasing.contract.statement' => 'report_leasing_contract_statement.view',
+        // Both ways into the statement show the same contract, so either one's permission prints it.
+        'print.leasing.contract.statement' => ['report_leasing_contract_statement.view', 'leasing_contract.view'],
         'leasing.contract.statement.currencies' => 'report_leasing_contract_statement.view',
         'leasing.contract.statement.contracts' => 'report_leasing_contract_statement.view',
         'factoring.statement.currencies' => 'report_factoring_statement.view',
@@ -596,6 +604,7 @@ class RoutePermissionMap
         'partners.statement.partners.by.type' => 'report_partners_statement.view',
         'view.taxes.insurance.statement' => 'report_taxes_insurance.view',
         'result.taxes.insurance.statement' => 'report_taxes_insurance.view',
+        'print.taxes.insurance.statement' => 'report_taxes_insurance.export',
         'view.withdrawals.settlement.report' => 'report_withdrawals_settlement.view',
         'result.withdrawals.settlement.report' => 'report_withdrawals_settlement.view',
         'export.withdrawals.settlement.report' => 'report_withdrawals_settlement.export',
@@ -606,7 +615,8 @@ class RoutePermissionMap
         /* ──────────────────────── Cash flow ─────────────────────── */
         'view.cashflow.report' => 'cash_flow_report.view',
         'result.cashflow.report' => 'cash_flow_report.view',
-        'export.cashflow.report' => 'cash_flow_report.export',
+        'export.cashflow.report' => ['cash_flow_report.export', 'contract_cash_flow_report.export'],
+        'print.cashflow.report' => ['cash_flow_report.export', 'contract_cash_flow_report.export'],
         'delete.cashflow.report' => 'cash_flow_report.delete',
         'save.projection' => 'cash_flow_report.create',
         'adjust.customer.dues.invoices' => 'cash_flow_report.update',
@@ -616,6 +626,7 @@ class RoutePermissionMap
         'reports.consolidated-cash-flow.index' => 'consolidated_cash_flow_report.view',
         'reports.consolidated-cash-flow.result' => 'consolidated_cash_flow_report.view',
         'reports.consolidated-cash-flow.export' => 'consolidated_cash_flow_report.export',
+        'reports.consolidated-cash-flow.print' => 'consolidated_cash_flow_report.export',
 
         /* ─────────────────── Opening balances ───────────────────── */
         'opening-balance.index' => 'opening_balance.view',

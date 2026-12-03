@@ -12,6 +12,7 @@ use App\Models\MoneyReceived;
 use App\Models\Partner;
 use App\Models\User;
 use App\Traits\GeneralFunctions;
+use App\Traits\Reports\PrintsReport;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -62,6 +63,7 @@ class BalancesController
 	CONST NET_BALANCE_CONDITION = ' ';
 	// CONST NET_BALANCE_CONDITION = 'net_balance > 0 and ';
     use GeneralFunctions;
+    use PrintsReport;
 	protected function sumNetBalancePerCurrency(array $items, string $mainCurrency,string $clientNameColumnName ):array 
 	{
 
@@ -106,6 +108,112 @@ class BalancesController
      * Ziggy in this project — see Style Guide §8).
      */
     public function index(Request $request,Company $company,string $modelType)
+	{
+		[$currencyCards, $title, $customersOrSupplierText, $customersOrSupplierStatementText, $mainFunctionalCurrency]
+			= $this->balancesPayload($request, $company, $modelType);
+
+		return Inertia::render('Balances/Index', [
+			/**
+			 * Customer and supplier balances render the same component,
+			 * so the guide follows whichever side is on screen.
+			 */
+			'instructionsUrl' => route('view.instructions', [
+				'company' => $company->id,
+				'page' => $modelType === 'SupplierInvoice'
+					? PageInstructions::SUPPLIER_BALANCES
+					: PageInstructions::CUSTOMER_BALANCES,
+			]),
+			'company' => ['id' => $company->id],
+			'modelType' => $modelType,
+			/**
+			 * A settlement is always entered from the CUSTOMER side —
+			 * "he owes us 10,000, how much of it do we hand back to him
+			 * as a supplier". The Suppliers Balances page still shows
+			 * the resulting column, because its own Net Balance moved
+			 * too and an unexplained drop is worse than a read-only
+			 * column; it just cannot start one.
+			 */
+			'canSettleInternally' => $modelType === 'CustomerInvoice' && hasAuthFor('customer_balance.settle'),
+			'storeInternalSettlementUrl' => route('store.internal.settlement', ['company' => $company->id]),
+			'internalSettlementInvoicesUrl' => route('internal.settlement.invoices', ['company' => $company->id]),
+			// The page adds the open tab's currency and its search box.
+			'printUrl' => route('print.balances', ['company' => $company->id, 'modelType' => $modelType]),
+			'title' => $title,
+			'customersOrSupplierText' => $customersOrSupplierText,
+			'customersOrSupplierStatementText' => $customersOrSupplierStatementText,
+			'mainFunctionalCurrency' => $mainFunctionalCurrency,
+			'currencyCards' => $currencyCards,
+		]);
+	}
+
+	/**
+	 * Print one currency tab of the Balances page: every partner of that
+	 * currency that matches the search box, not the 50 rows of the page on
+	 * screen, highest Net Balance first (the order the screen sorts into;
+	 * the server's own order is lost in subtractQuery/addMainCurrency).
+	 */
+	public function print(Request $request, Company $company, string $modelType)
+	{
+		[$currencyCards, $title, , , $mainFunctionalCurrency] = $this->balancesPayload($request, $company, $modelType);
+
+		$currency = (string) $request->get('currency', '');
+		$card = collect($currencyCards)->firstWhere('currency', $currency);
+		if ($card === null) {
+			return redirect()->back()->with('fail', __('No Data Found'));
+		}
+
+		// Matched as typed, like the search box on the page (Index.vue filteredRows).
+		$search = (string) $request->get('search', '');
+		$currencyLabel = $currency === 'main_currency'
+			? __('Main Currency').' ('.$mainFunctionalCurrency.')'
+			: $currency;
+
+		$matched = collect($card['rows'])
+			->filter(fn (array $row) => $search === ''
+				|| str_contains(mb_strtolower((string) $row['client_name']), mb_strtolower($search)))
+			->sortByDesc('net_balance')
+			->values();
+
+		$rows = $matched->map(fn (array $row, int $index) => [
+			'#' => $index + 1,
+			'Name' => $row['client_name'],
+			'Currency' => $currencyLabel,
+			'Invoices' => $row['invoices'],
+			'Down Payments' => $row['down_payments'],
+			'Internal Settlements' => $row['internal_settlements'],
+			'Net Balance' => $row['net_balance'],
+		]);
+
+		$format = fn ($value) => number_format((float) $value, 2);
+
+		return $this->renderReportPrint(
+			company: $company,
+			title: $title,
+			headings: ['#', 'Name', 'Currency', 'Invoices', 'Down Payments', 'Internal Settlements', 'Net Balance'],
+			rows: $rows,
+			meta: [
+				['label' => __('Currency'), 'value' => $currencyLabel],
+				['label' => __('Search'), 'value' => $search],
+			],
+			numericHeadings: ['Invoices', 'Down Payments', 'Internal Settlements', 'Net Balance'],
+			totals: [
+				'Name' => __('Total'),
+				'Invoices' => $format($matched->sum('invoices')),
+				'Down Payments' => $format($matched->sum('down_payments')),
+				'Internal Settlements' => $format($matched->sum('internal_settlements')),
+				'Net Balance' => $format($matched->sum('net_balance')),
+			],
+		);
+	}
+
+	/**
+	 * Every currency card of the Balances page with all of its rows, shared
+	 * by the page and by Print so the two can never disagree. The balance
+	 * math below is the page's own, moved here unchanged.
+	 *
+	 * @return array{0: array<int, array<string, mixed>>, 1: string, 2: string, 3: string, 4: string}
+	 */
+	private function balancesPayload(Request $request, Company $company, string $modelType): array
 	{
 		$netBalanceCondition = self::NET_BALANCE_CONDITION;
 		$fullClassName = ('\App\Models\\'.$modelType) ;
@@ -309,36 +417,7 @@ class BalancesController
 			];
 		}
 
-		return Inertia::render('Balances/Index', [
-			/**
-			 * Customer and supplier balances render the same component,
-			 * so the guide follows whichever side is on screen.
-			 */
-			'instructionsUrl' => route('view.instructions', [
-				'company' => $company->id,
-				'page' => $modelType === 'SupplierInvoice'
-					? PageInstructions::SUPPLIER_BALANCES
-					: PageInstructions::CUSTOMER_BALANCES,
-			]),
-			'company' => ['id' => $company->id],
-			'modelType' => $modelType,
-			/**
-			 * A settlement is always entered from the CUSTOMER side —
-			 * "he owes us 10,000, how much of it do we hand back to him
-			 * as a supplier". The Suppliers Balances page still shows
-			 * the resulting column, because its own Net Balance moved
-			 * too and an unexplained drop is worse than a read-only
-			 * column; it just cannot start one.
-			 */
-			'canSettleInternally' => $modelType === 'CustomerInvoice' && hasAuthFor('customer_balance.settle'),
-			'storeInternalSettlementUrl' => route('store.internal.settlement', ['company' => $company->id]),
-			'internalSettlementInvoicesUrl' => route('internal.settlement.invoices', ['company' => $company->id]),
-			'title' => $title,
-			'customersOrSupplierText' => $customersOrSupplierText,
-			'customersOrSupplierStatementText' => $customersOrSupplierStatementText,
-			'mainFunctionalCurrency' => $mainFunctionalCurrency,
-			'currencyCards' => $currencyCards,
-		]);
+		return [$currencyCards, $title, $customersOrSupplierText, $customersOrSupplierStatementText, $mainFunctionalCurrency];
     }
 	/**
 	 * The open invoices on one side of a partner, for one currency.

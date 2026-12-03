@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from 'vue';
+import { useI18n } from 'vue-i18n';
 /**
  * One print sheet for every Statement report.
  *
@@ -19,15 +20,50 @@ const props = defineProps({
     rows: { type: Array, default: () => [] },      // [{ <heading>: value }]
     numericHeadings: { type: Array, default: () => [] },
     totals: { type: Object, default: null },       // { <heading>: value }
+    /* Optional: a report that needs more than one table (a loan's
+       installments and its facility ledger, the past and coming halves of
+       an aging, a cash flow split into groups of periods) sends them here,
+       each with its own headings, rows and totals. Without it the sheet
+       prints the single table above, exactly as before. */
+    sections: { type: Array, default: () => [] },  // [{ title, headings, rows, numericHeadings, totals }]
     printedAt: String,
 });
+
+const tables = computed(() => (props.sections.length
+    ? props.sections.map((section) => ({
+        title: section.title || '',
+        headings: section.headings || [],
+        rows: section.rows || [],
+        numericHeadings: section.numericHeadings || [],
+        totals: section.totals || null,
+    }))
+    : [{
+        title: '',
+        headings: props.headings,
+        rows: props.rows,
+        numericHeadings: props.numericHeadings,
+        totals: props.totals,
+    }]));
+
+/* The headings are also the keys of each row's cells, so they stay as the
+   controller sent them and are translated only where they are shown. A
+   heading that is not a dictionary phrase (a period, a bucket) stays as is. */
+const { t, te } = useI18n();
+const headingLabel = (heading) => (te(heading) ? t(heading) : heading);
+
+const rowCount = computed(() => tables.value.reduce((sum, table) => sum + table.rows.length, 0));
+
+/* A row may say what kind of line it is (`_type`: section, total, net or
+   sub) so the paper can set it apart the way the screen does. It is read
+   for the class only: cells come from the headings, so it never prints. */
+const rowClass = (row) => (row._type ? `row-${row._type}` : '');
 
 /* `window` is not in the template's scope under <script setup>. */
 function triggerPrint() {
     window.print();
 }
 
-const isNumeric = (heading) => props.numericHeadings.includes(heading);
+const isNumeric = (table, heading) => table.numericHeadings.includes(heading);
 
 /* Column count decides how tight the table has to be.
 
@@ -35,27 +71,28 @@ const isNumeric = (heading) => props.numericHeadings.includes(heading);
    uploaded table can carry 18, and at the normal size it simply runs off
    the right edge of the paper — the columns past the margin are printed
    nowhere. Rather than let that happen silently, the sheet steps its own
-   type and padding down as the table gets wider. */
-const density = computed(() => {
-    const columns = props.headings.length;
+   type and padding down as the table gets wider. Each table is sized by
+   its own columns. */
+function density(table) {
+    const columns = table.headings.length;
     if (columns > 16) return 'is-xtight';
     if (columns > 11) return 'is-tight';
     return '';
-});
+}
 
 /* The payload carries RAW numbers, deliberately: the Excel export shares
    it, and a workbook needs real numbers for its SUM formulas and number
    formats. Paper needs the opposite - "1234.5" is not a figure anyone
    reads - so the money formatting happens here, at render, rather than in
    the payload both sides read. */
-function cell(row, heading) {
+function cell(table, row, heading) {
     const value = row[heading];
 
     if (value === null || value === undefined || value === '') {
         return '';
     }
 
-    if (isNumeric(heading) && typeof value === 'number') {
+    if (isNumeric(table, heading) && typeof value === 'number') {
         return value.toLocaleString('en-EG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     }
 
@@ -77,7 +114,7 @@ function cell(row, heading) {
                 </div>
                 <div class="meta-right">
                     <p><strong>{{ $t('Printed At') }}</strong> {{ printedAt }}</p>
-                    <p><strong>{{ $t('Results') }}</strong> {{ rows.length }}</p>
+                    <p><strong>{{ $t('Results') }}</strong> {{ rowCount }}</p>
                 </div>
             </header>
 
@@ -90,28 +127,31 @@ function cell(row, heading) {
             <!-- On screen a wide report scrolls rather than bursting out of
                  the sheet; on paper it cannot scroll, so the table shrinks to
                  fit instead (see .is-tight / .is-xtight). -->
+            <section v-for="(table, t) in tables" :key="t" class="table-block">
+            <h2 v-if="table.title" class="table-title">{{ table.title }}</h2>
             <div class="table-scroll">
-            <table class="table" :class="density">
+            <table class="table" :class="density(table)">
                 <thead>
                     <tr>
-                        <th v-for="h in headings" :key="h" :class="{ num: isNumeric(h) }">{{ h }}</th>
+                        <th v-for="h in table.headings" :key="h" :class="{ num: isNumeric(table, h) }">{{ headingLabel(h) }}</th>
                     </tr>
                 </thead>
                 <tbody>
-                    <tr v-for="(row, i) in rows" :key="i">
-                        <td v-for="h in headings" :key="h" :class="{ num: isNumeric(h) }">{{ cell(row, h) }}</td>
+                    <tr v-for="(row, i) in table.rows" :key="i" :class="rowClass(row)">
+                        <td v-for="h in table.headings" :key="h" :class="{ num: isNumeric(table, h) }">{{ cell(table, row, h) }}</td>
                     </tr>
-                    <tr v-if="rows.length === 0">
-                        <td :colspan="headings.length" class="empty">{{ $t('No Data Found') }}</td>
+                    <tr v-if="table.rows.length === 0">
+                        <td :colspan="table.headings.length" class="empty">{{ $t('No Data Found') }}</td>
                     </tr>
                 </tbody>
-                <tfoot v-if="totals">
+                <tfoot v-if="table.totals">
                     <tr>
-                        <th v-for="h in headings" :key="h" :class="{ num: isNumeric(h) }">{{ totals[h] ?? '' }}</th>
+                        <th v-for="h in table.headings" :key="h" :class="{ num: isNumeric(table, h) }">{{ table.totals[h] ?? '' }}</th>
                     </tr>
                 </tfoot>
             </table>
             </div>
+            </section>
 
             <!-- A report handed over on paper needs somewhere to sign — the
                  same three lines every other printout in this app carries. -->
@@ -150,7 +190,9 @@ function cell(row, heading) {
 /* The row number needs a few characters, not an equal share of the page —
    under fixed layout it would otherwise take as much width as a supplier
    name and starve the columns that carry the report. */
-.table th:first-child, .table td:first-child { width: 3.5ch; text-align: end; }
+.table th:first-child, .table td:first-child {
+    width: 5ch; text-align: end; white-space: nowrap; overflow-wrap: normal; word-break: normal;
+}
 .table thead th { background: #f8fafc; }
 .table tfoot th { background: #f8fafc; }
 .num { text-align: end !important; direction: ltr; }
@@ -158,6 +200,15 @@ function cell(row, heading) {
    table a wrapped figure beats a clipped one. */
 .table:not(.is-tight):not(.is-xtight) .num { white-space: nowrap; }
 .empty { text-align: center; color: #64748b; padding: 24px; }
+/* Several tables on one sheet: each one titled, with room between them. */
+.table-block + .table-block { margin-top: 20px; }
+.table-title { margin: 0 0 8px 0; font-size: 15px; }
+/* Row kinds, as the screen sets them apart. */
+.table tr.row-section td { background: #f1f5f9; font-weight: 700; }
+.table tr.row-total td, .table tr.row-net td { font-weight: 700; }
+.table tr.row-net td { border-top: 2px solid #94a3b8; }
+.table tr.row-sub td { color: #475569; }
+.table tr.row-sub td:nth-child(2) { padding-inline-start: 18px; }
 /* Signature lines belong on the paper copy, not on screen. */
 .signatures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; margin-top: 36px; }
 .signatures div { text-align: center; font-size: 12px; color: #64748b; }
@@ -194,6 +245,9 @@ function cell(row, heading) {
     tfoot { display: table-footer-group; }
     .table tr { page-break-inside: avoid; }
     h1 { page-break-after: avoid; }
+    .table-title { font-size: 11pt; page-break-after: avoid; }
+    /* A section band loses its background on paper; a rule keeps it apart. */
+    .table tr.row-section td { background: transparent; border-top: 2px solid #94a3b8; }
     .criteria { page-break-inside: avoid; page-break-after: avoid; }
 
     /* Browsers drop backgrounds when printing, so the heading row would

@@ -24,10 +24,10 @@ const props = defineProps({
     company: Object,
     currencies: Object, // { code: label }
     partners: Array, // [{ id, name }] — is_tax partners only
-    urls: Object, // { result }
+    urls: Object, // { result, print } — print only once a search has been run
     filters: Object, // present once a search has been run: { currency, start_date, end_date, partner_id }
     rows: Array, // present once a search has been run
-    totalAmount: [Number, String],
+    totalsByCurrency: Object, // { EGP: 1250, USD: 40 } — one total per currency, never one mixed sum
 });
 
 const currency = ref(props.filters?.currency || '');
@@ -112,7 +112,21 @@ function fmt(value) {
             <template v-if="hasResults">
                 <div class="cvr-card-bg cvr-border border rounded-lg p-4 mb-4 flex items-center justify-between">
                     <span class="text-sm cvr-text-muted">{{ rows.length }} {{ $t('payment') }}{{ rows.length === 1 ? '' : 's' }}</span>
-                    <span class="text-sm cvr-text-primary font-medium">{{ $t('Total Paid:') }} <span class="cvr-num">{{ fmt(totalAmount) }}</span></span>
+                    <div class="flex items-center gap-3">
+                        <span class="text-sm cvr-text-primary font-medium">
+                            {{ $t('Total Paid:') }}
+                            <span v-if="!Object.keys(totalsByCurrency || {}).length" class="cvr-num">{{ fmt(0) }}</span>
+                            <template v-for="(total, code, i) in totalsByCurrency" :key="code">
+                                <span v-if="i" class="cvr-text-muted"> · </span>
+                                <span class="cvr-num">{{ fmt(total) }}</span> {{ code }}
+                            </template>
+                        </span>
+                        <!-- Prints the filters this list was built with, not
+                             whatever is in the inputs above right now. -->
+                        <a v-if="urls.print && rows.length" :href="urls.print" target="_blank" class="cvr-btn-secondary px-3 py-1.5 rounded border text-sm">
+                            {{ $t('🖨️ Print') }}
+                        </a>
+                    </div>
                 </div>
 
                 <div class="cvr-card-bg cvr-border border rounded-lg overflow-x-auto">

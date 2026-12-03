@@ -1,0 +1,1 @@
+function u(i,t=""){const n=[];for(const[o,e]of Object.entries(i||{})){const s=t?`${t}[${o}]`:o;e!=null&&(typeof e=="object"?n.push(...u(e,s)):n.push({name:s,value:String(e)}))}return n}export{u as p};

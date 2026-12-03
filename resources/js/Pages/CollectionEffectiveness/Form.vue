@@ -93,6 +93,7 @@ function submit() {
 
             <div class="cvr-card-bg cvr-border border rounded-lg p-4 space-y-4">
                 <p v-if="validationError" class="text-sm text-red-500">{{ validationError }}</p>
+                <p v-for="(message, field) in form.errors" :key="field" class="text-sm text-red-500">{{ message }}</p>
 
                 <div class="cvr-form-grid-4">
                     <div>

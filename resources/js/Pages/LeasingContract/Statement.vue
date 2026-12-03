@@ -45,6 +45,8 @@ const props = defineProps({
     // Only the sidebar route filters by period; the contract list's
     // button shows the contract's whole life.
     period: { type: Object, default: () => ({}) },
+    // The print sheet for the same contract and period.
+    printUrl: String,
     navUrls: Object,
 });
 
@@ -66,9 +68,14 @@ const hasPeriod = computed(() => Boolean(props.period?.start_formatted || props.
 <template>
     <AppLayout :nav-urls="navUrls">
         <div class="p-6">
-            <Link :href="backUrl" class="cvr-btn-secondary inline-flex items-center gap-1 px-3 py-1.5 rounded border text-sm">
-                ← {{ backLabel }}
-            </Link>
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+                <Link :href="backUrl" class="cvr-btn-secondary inline-flex items-center gap-1 px-3 py-1.5 rounded border text-sm">
+                    ← {{ backLabel }}
+                </Link>
+                <a v-if="printUrl" :href="printUrl" target="_blank" class="cvr-btn-secondary px-3 py-1.5 rounded border text-sm">
+                    {{ $t('🖨️ Print') }}
+                </a>
+            </div>
 
             <h1 class="text-xl font-semibold cvr-text-primary mt-2 mb-1">
                 {{ $t('Leasing Contract Statement') }}

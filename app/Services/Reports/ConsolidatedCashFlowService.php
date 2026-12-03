@@ -544,7 +544,7 @@ class ConsolidatedCashFlowService
             $companyId,
             null,
         );
-        $pastDueInstallments = $controller->getPastDueLoanSchedules($currency, $companyId);
+        $pastDueInstallments = $controller->getPastDueLoanSchedules($currency, $companyId, $mainFunctionalCurrency, $foreignExchangeRates);
 
         $customerDueInvoices = json_decode(json_encode(DB::table('weekly_cashflow_custom_due_invoices')
             ->where('weekly_cashflow_custom_due_invoices.company_id', $companyId)

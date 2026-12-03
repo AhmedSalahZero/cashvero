@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Company;
 use App\ReadyFunctions\InvoiceAgingService;
 use App\Traits\GeneralFunctions;
+use App\Traits\Reports\PrintsReport;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -50,6 +51,7 @@ use Inertia\Inertia;
 class AgingController
 {
     use GeneralFunctions;
+    use PrintsReport;
     public function index(Company $company,string $modelType)
 	{
 		$fullClassName = ('\App\Models\\'.$modelType) ;
@@ -115,7 +117,143 @@ class AgingController
 	 * not a silent substitution.
 	 */
 	public function result(Company $company , Request $request,string $modelType , bool $returnResult = false ){
-		
+		[$agings, $aginDate, $weeksDates, $clientNameText, $customersOrSupplierAgingText] = $this->agingData($company, $request, $modelType);
+
+		if($returnResult){
+			return $agings ;
+		}
+
+		[$pastDueColumns, $comingDueColumns, $clientRows, $totalsRow] = $this->agingTable($agings);
+
+		return Inertia::render('Aging/Result', [
+			'agingDate' => \Carbon\Carbon::make($aginDate)->format('d-m-Y'),
+			'clientNameText' => $clientNameText,
+			'customersOrSupplierAgingText' => $customersOrSupplierAgingText,
+			'pastDueColumns' => $pastDueColumns,
+			'comingDueColumns' => $comingDueColumns,
+			'weeksDates' => $weeksDates,
+			'clientRows' => $clientRows,
+			'totalsRow' => $totalsRow,
+			'charts' => $agings['charts'] ?? [],
+			'backUrl' => route('view.aging.analysis', ['company' => $company->id, 'modelType' => $modelType]),
+			// The page is reached by a POST, so printing posts the same
+			// filters again (see Result.vue's print form).
+			'printUrl' => route('print.aging.analysis', ['company' => $company->id, 'modelType' => $modelType]),
+			'printParams' => $request->except('_token'),
+		]);
+	}
+
+	/**
+	 * Print the aging for the posted filters: every client with its
+	 * invoices under it. The 24 columns the screen spreads out do not fit
+	 * A4, so the sheet has two tables — past due, then current and coming
+	 * due — each repeating the client column.
+	 */
+	public function print(Company $company, Request $request, string $modelType)
+	{
+		[$agings, $aginDate, $weeksDates, $clientNameText, $customersOrSupplierAgingText] = $this->agingData($company, $request, $modelType);
+		[$pastDueColumns, $comingDueColumns, $clientRows, $totalsRow] = $this->agingTable($agings);
+
+		$bucketHeading = function (string $kind, string $interval) use ($weeksDates): string {
+			$range = $weeksDates[$kind][$interval] ?? null;
+
+			return $range ? $interval.' ('.$range['start_date'].' – '.$range['end_date'].')' : $interval;
+		};
+		$pastHeadings = array_map(fn ($interval) => $bucketHeading('past_due', $interval), $pastDueColumns);
+		$comingHeadings = array_map(fn ($interval) => $bucketHeading('coming_due', $interval), $comingDueColumns);
+		$pastTotal = __('Past Due').' '.__('Total');
+		$currentDue = __('Current Due');
+		$comingTotal = __('Coming Due').' '.__('Total');
+		$grandTotal = __('Grand Total');
+
+		// As on screen, an empty bucket reads "-" rather than a row of zeros.
+		$amount = fn ($value) => (float) $value ? (float) $value : '-';
+		$line = function (array $source, string $label, $number, ?string $type) use ($clientNameText, $pastDueColumns, $comingDueColumns, $pastHeadings, $comingHeadings, $pastTotal, $currentDue, $comingTotal, $grandTotal, $amount): array {
+			$row = ['#' => $number, $clientNameText => $label];
+			foreach ($pastDueColumns as $i => $interval) {
+				$row[$pastHeadings[$i]] = $amount($source['past_due'][$interval] ?? 0);
+			}
+			$row[$pastTotal] = $amount(array_sum($source['past_due']));
+			$row[$currentDue] = $amount($source['current_due']);
+			foreach ($comingDueColumns as $i => $interval) {
+				$row[$comingHeadings[$i]] = $amount($source['coming_due'][$interval] ?? 0);
+			}
+			$row[$comingTotal] = $amount(array_sum($source['coming_due']));
+			$row[$grandTotal] = $amount($source['total']);
+			if ($type !== null) {
+				$row['_type'] = $type;
+			}
+
+			return $row;
+		};
+
+		$rows = [];
+		foreach ($clientRows as $index => $client) {
+			$rows[] = $line($client, $client['name'], $index + 1, 'total');
+			foreach ($client['invoices'] as $invoice) {
+				$rows[] = $line($invoice, '— '.$invoice['invoice_number'], '', 'sub');
+			}
+		}
+
+		$totals = null;
+		if ($clientRows !== []) {
+			$totals = array_map(
+				fn ($value) => is_float($value) || is_int($value) ? number_format((float) $value, 2) : $value,
+				$line($totalsRow, __('Total'), '', null)
+			);
+		}
+
+		$pick = fn (array $headings) => function (?array $row) use ($headings) {
+			if ($row === null) {
+				return null;
+			}
+			$picked = array_intersect_key($row, array_flip($headings));
+			if (isset($row['_type'])) {
+				$picked['_type'] = $row['_type'];
+			}
+
+			return $picked;
+		};
+		$pastSection = array_merge(['#', $clientNameText], $pastHeadings, [$pastTotal]);
+		$comingSection = array_merge(['#', $clientNameText, $currentDue], $comingHeadings, [$comingTotal, $grandTotal]);
+
+		return $this->renderReportPrint(
+			company: $company,
+			title: $customersOrSupplierAgingText,
+			headings: [],
+			rows: [],
+			meta: [
+				['label' => __('Aging Date'), 'value' => \Carbon\Carbon::make($aginDate)->format('d-m-Y')],
+				['label' => __('Currency'), 'value' => strtoupper((string) $request->get('currency'))],
+				['label' => $modelType === 'SupplierInvoice' ? __('Suppliers') : __('Customers'), 'value' => count($clientRows)],
+			],
+			sections: [
+				[
+					'title' => __('Past Due'),
+					'headings' => $pastSection,
+					'rows' => array_map($pick($pastSection), $rows),
+					'numericHeadings' => array_slice($pastSection, 2),
+					'totals' => $pick($pastSection)($totals),
+				],
+				[
+					'title' => __('Current Due').' & '.__('Coming Due'),
+					'headings' => $comingSection,
+					'rows' => array_map($pick($comingSection), $rows),
+					'numericHeadings' => array_slice($comingSection, 2),
+					'totals' => $pick($comingSection)($totals),
+				],
+			],
+		);
+	}
+
+	/**
+	 * The aging itself for the posted filters, shared by the result page,
+	 * its print and the Effectiveness Index. The math is unchanged.
+	 *
+	 * @return array{0: array, 1: string, 2: array, 3: string, 4: string}
+	 */
+	private function agingData(Company $company, Request $request, string $modelType): array
+	{
 		$fullClassName = ('\App\Models\\'.$modelType) ;
 		$customersOrSupplierAgingText = (new $fullClassName)->getCustomerOrSupplierAgingText();
 		$clientNameText = (new $fullClassName)->getClientNameText();
@@ -133,10 +271,17 @@ class AgingController
 		$agings  = $invoiceAgingService->__execute($clientIds,$modelType) ;
 		$weeksDates =formatWeeksDatesFromStartDate($aginDate);
 		
-		if($returnResult){
-			return $agings ;
-		}
+		return [$agings, $aginDate, $weeksDates, $clientNameText, $customersOrSupplierAgingText];
+	}
 
+	/**
+	 * The aging reshaped into columns, client rows (each with its invoices)
+	 * and a totals row, shared by the result page and its print.
+	 *
+	 * @return array{0: array<int, string>, 1: array<int, string>, 2: array<int, array>, 3: array}
+	 */
+	private function agingTable(array $agings): array
+	{
 		// ── Reshape for Vue. $agings mixes client names as top-level
 		// keys with reserved keys (total/grand_total/charts/etc) —
 		// separate those out explicitly rather than relying on Vue
@@ -188,18 +333,7 @@ class AgingController
 		]);
 		$totalsRow['total'] = $agings['grand_total'] ?? 0;
 
-		return Inertia::render('Aging/Result', [
-			'agingDate' => \Carbon\Carbon::make($aginDate)->format('d-m-Y'),
-			'clientNameText' => $clientNameText,
-			'customersOrSupplierAgingText' => $customersOrSupplierAgingText,
-			'pastDueColumns' => $pastDueColumns,
-			'comingDueColumns' => $comingDueColumns,
-			'weeksDates' => $weeksDates,
-			'clientRows' => $clientRows,
-			'totalsRow' => $totalsRow,
-			'charts' => $agings['charts'] ?? [],
-			'backUrl' => route('view.aging.analysis', ['company' => $company->id, 'modelType' => $modelType]),
-		]);
+		return [$pastDueColumns, $comingDueColumns, $clientRows, $totalsRow];
 	}
 	protected function getCustomersOrSuppliers($invoiceTableName ,$currency, $customer_or_supplier_id,$customer_or_supplier_name,$company,$businessUnits,$salesPersons,$businessSectors)
 	{

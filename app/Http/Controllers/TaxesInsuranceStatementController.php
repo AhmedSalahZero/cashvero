@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Company;
 use App\Models\Partner;
 use App\Support\ShareholderAccounts\AccountNumberLabel;
+use App\Traits\Reports\PrintsReport;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -32,6 +33,8 @@ use Illuminate\Support\Facades\DB;
  */
 class TaxesInsuranceStatementController extends Controller
 {
+    use PrintsReport;
+
     public function index(Company $company)
     {
         return \Inertia\Inertia::render('Statements/TaxesInsurance/Index', [
@@ -49,6 +52,94 @@ class TaxesInsuranceStatementController extends Controller
     }
 
     public function result(Company $company, Request $request)
+    {
+        [$filters, $result, $totalsByCurrency] = $this->statementPayload($company, $request);
+
+        return \Inertia\Inertia::render('Statements/TaxesInsurance/Index', [
+            'company' => ['id' => $company->id],
+            'currencies' => getCurrency(),
+            'partners' => Partner::onlyForCompany($company->id)
+                ->where('is_tax', 1)
+                ->get()
+                ->map(fn (Partner $p) => ['id' => $p->id, 'name' => $p->getName()])
+                ->values(),
+            'urls' => [
+                'result' => route('result.taxes.insurance.statement', ['company' => $company->id]),
+                // The filters the list was built with, not the inputs,
+                // which can change without being applied.
+                'print' => route('print.taxes.insurance.statement', ['company' => $company->id] + array_filter(
+                    $filters,
+                    fn ($value) => $value !== null && $value !== '' && $value !== []
+                )),
+            ],
+            'filters' => $filters,
+            'rows' => $result,
+            // One total per currency: with "All currencies" a single sum would add
+            // pounds to dollars.
+            'totalsByCurrency' => $totalsByCurrency,
+        ]);
+    }
+
+    /**
+     * Print the statement: every payment of the applied filters.
+     *
+     * The total is per currency. With "All currencies" the payments come in
+     * different currencies, and one sum of them is not an amount anyone
+     * paid, so each currency gets its own total line instead.
+     */
+    public function print(Company $company, Request $request)
+    {
+        [$filters, $result, $totalsByCurrency] = $this->statementPayload($company, $request);
+
+        $rows = $result->values()->map(fn (array $row, int $index) => [
+            '#' => $index + 1,
+            'Date' => $row['date'],
+            'Currency' => $row['currency'],
+            'Paid To' => $row['paid_to'],
+            'Amount' => $row['amount'],
+            'Accumulated Amount' => $row['accumulated_amount'],
+            'Comment' => $row['comment'],
+        ]);
+
+        $format = fn ($value) => number_format((float) $value, 2);
+
+        $partnerNames = $filters['partner_id'] === []
+            ? null
+            : Partner::onlyForCompany($company->id)->whereIn('id', $filters['partner_id'])->get()
+                ->map(fn (Partner $p) => $p->getName())->implode(', ');
+
+        $meta = [
+            $this->periodMeta($filters['start_date'], $filters['end_date']),
+            ['label' => __('Currency'), 'value' => $filters['currency'] ? strtoupper($filters['currency']) : __('All currencies')],
+            ['label' => __('Paid To'), 'value' => $partnerNames],
+        ];
+
+        if ($totalsByCurrency->count() > 1) {
+            foreach ($totalsByCurrency as $currency => $total) {
+                $meta[] = ['label' => __('Total Paid').' ('.$currency.')', 'value' => $format($total)];
+            }
+        }
+
+        return $this->renderReportPrint(
+            company: $company,
+            title: __('Taxes & Insurance'),
+            headings: ['#', 'Date', 'Currency', 'Paid To', 'Amount', 'Accumulated Amount', 'Comment'],
+            rows: $rows,
+            meta: $meta,
+            numericHeadings: ['Amount', 'Accumulated Amount'],
+            totals: $totalsByCurrency->count() === 1
+                ? ['Paid To' => __('Total'), 'Amount' => $format($totalsByCurrency->first())]
+                : null,
+        );
+    }
+
+    /**
+     * The payments of the applied filters, shared by the page and by Print
+     * so the two can never disagree.
+     *
+     * @return array{0: array{currency: ?string, start_date: ?string, end_date: ?string, partner_id: array<int, int>}, 1: \Illuminate\Support\Collection, 2: \Illuminate\Support\Collection<string, float|int>}
+     */
+    private function statementPayload(Company $company, Request $request): array
     {
         $currency = $request->get('currency');
         $startDate = $request->get('start_date');
@@ -121,25 +212,13 @@ class TaxesInsuranceStatementController extends Controller
             ];
         })->values();
 
-        return \Inertia\Inertia::render('Statements/TaxesInsurance/Index', [
-            'company' => ['id' => $company->id],
-            'currencies' => getCurrency(),
-            'partners' => Partner::onlyForCompany($company->id)
-                ->where('is_tax', 1)
-                ->get()
-                ->map(fn (Partner $p) => ['id' => $p->id, 'name' => $p->getName()])
-                ->values(),
-            'urls' => [
-                'result' => route('result.taxes.insurance.statement', ['company' => $company->id]),
-            ],
-            'filters' => [
-                'currency' => $currency,
-                'start_date' => $startDate,
-                'end_date' => $endDate,
-                'partner_id' => $partnerIds,
-            ],
-            'rows' => $result,
-            'totalAmount' => $rows->sum('amount'),
-        ]);
+        $filters = [
+            'currency' => $currency,
+            'start_date' => $startDate,
+            'end_date' => $endDate,
+            'partner_id' => $partnerIds,
+        ];
+
+        return [$filters, $result, $result->groupBy('currency')->map(fn ($payments) => $payments->sum('amount'))];
     }
 }

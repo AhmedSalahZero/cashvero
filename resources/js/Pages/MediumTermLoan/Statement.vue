@@ -34,6 +34,8 @@ const props = defineProps({
        interest_waived} */
     earlySettlement: Object,
     backUrl: String,
+    // The print sheet of this statement (cards, installments, ledger).
+    printUrl: String,
     navUrls: Object,
 });
 
@@ -64,6 +66,9 @@ const hasSchedule = computed(() => (props.breakdown || []).length > 0);
                 <Link :href="backUrl" class="cvr-btn-secondary inline-flex items-center gap-1 px-3 py-1.5 rounded border text-sm">
                     {{ $t('← Back to Medium Term Loan') }}
                 </Link>
+                <a v-if="printUrl" :href="printUrl" target="_blank" class="cvr-btn-secondary px-3 py-1.5 rounded border text-sm">
+                    {{ $t('🖨️ Print') }}
+                </a>
             </div>
             <h1 class="text-xl font-semibold cvr-text-primary mb-1">{{ $t('MTL Statement —') }} {{ loan.name }}</h1>
             <p class="text-sm cvr-text-blue mb-6">

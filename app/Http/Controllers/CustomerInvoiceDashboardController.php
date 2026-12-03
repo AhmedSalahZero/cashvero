@@ -394,8 +394,8 @@ class CustomerInvoiceDashboardController extends Controller
 			$pastDueCustomerInvoices = $report['pastDueCustomerInvoices'];
 			// A contract only ever has a single currency, so key by it too for
 			// consistency with the per-currency lookup used in the Blade view.
-			$cashFlowReport[$reportCurrentName]['total_cash_in_out_flow']=$this->formatFlowCashInOutChartData($cashFlowReportResult['customers'][__('Total Cash Inflow')]['total'] ?? [],$cashFlowReportResult['cash_expenses'][__('Total Cash Outflow')]['total'] ?? [],$dates);
-			$cashFlowReport[$reportCurrentName]['accumulated_net_cash']= formatAccumulatedNetCash($cashFlowReportResult['cash_expenses'][__('Net Cash (+/-)')]['total'] ?? [] ,$dates );
+			$cashFlowReport[$reportCurrentName]['total_cash_in_out_flow']=$this->formatFlowCashInOutChartData($cashFlowReportResult['customers']['Total Cash Inflow']['total'] ?? [],$cashFlowReportResult['cash_expenses']['Total Cash Outflow']['total'] ?? [],$dates);
+			$cashFlowReport[$reportCurrentName]['accumulated_net_cash']= formatAccumulatedNetCash($cashFlowReportResult['cash_expenses']['Net Cash (+/-)']['total'] ?? [] ,$dates );
 		}else{
 			$report =(new CashFlowReportController())->result($company,$request,true,null,-1);
 			if($report instanceof RedirectResponse){
@@ -411,8 +411,8 @@ class CustomerInvoiceDashboardController extends Controller
 				$pastDueSupplierInvoices = $report['pastDueSupplierInvoices'];
 				$pastDueInstallments = $report['pastDueInstallments'];
 				$pastDueCustomerInvoices = $report['pastDueCustomerInvoices'];
-			$cashFlowReport[$reportCurrentName]['total_cash_in_out_flow']=$this->formatFlowCashInOutChartData($cashFlowReportResult['customers'][__('Total Cash Inflow')]['total'] ?? [],$cashFlowReportResult['cash_expenses'][__('Total Cash Outflow')]['total'] ?? [],$dates);
-			$cashFlowReport[$reportCurrentName]['accumulated_net_cash']= formatAccumulatedNetCash($cashFlowReportResult['cash_expenses'][__('Net Cash (+/-)')]['total'] ?? [] ,$dates );
+			$cashFlowReport[$reportCurrentName]['total_cash_in_out_flow']=$this->formatFlowCashInOutChartData($cashFlowReportResult['customers']['Total Cash Inflow']['total'] ?? [],$cashFlowReportResult['cash_expenses']['Total Cash Outflow']['total'] ?? [],$dates);
+			$cashFlowReport[$reportCurrentName]['accumulated_net_cash']= formatAccumulatedNetCash($cashFlowReportResult['cash_expenses']['Net Cash (+/-)']['total'] ?? [] ,$dates );
 
 			/**
 			 * * "Monthly Cash Flow" / "Accumulated Cash Flow" charts are shown once per
@@ -449,12 +449,12 @@ class CustomerInvoiceDashboardController extends Controller
 					continue;
 				}
 				$cashFlowReport[$currencyNameForChart]['total_cash_in_out_flow'] = $this->formatFlowCashInOutChartData(
-					$currencyReport['result']['customers'][__('Total Cash Inflow')]['total'] ?? [],
-					$currencyReport['result']['cash_expenses'][__('Total Cash Outflow')]['total'] ?? [],
+					$currencyReport['result']['customers']['Total Cash Inflow']['total'] ?? [],
+					$currencyReport['result']['cash_expenses']['Total Cash Outflow']['total'] ?? [],
 					$currencyReport['dates']
 				);
 				$cashFlowReport[$currencyNameForChart]['accumulated_net_cash'] = formatAccumulatedNetCash(
-					$currencyReport['result']['cash_expenses'][__('Net Cash (+/-)')]['total'] ?? [],
+					$currencyReport['result']['cash_expenses']['Net Cash (+/-)']['total'] ?? [],
 					$currencyReport['dates']
 				);
 			}
@@ -1460,7 +1460,9 @@ class CustomerInvoiceDashboardController extends Controller
         $endDate = $endDate?: $request->get('end_date', now()->format('Y-m-d'));
         $invoices = ('\App\Models\\' . $modelType)::getInvoicesForInvoiceStartAndEndDate( $clientIdColumnName, $partnerId, $company ,  $currency ,  $startDate ,  $endDate);
 
-        $partner = Partner::find($partnerId);
+        // Scoped to this company: a partner id typed into the link must not
+        // put another company's partner name on the statement.
+        $partner = Partner::where('company_id', $company->id)->find($partnerId);
 		$filterUrl = route('view.invoice.statement.report', [
 			'company' => $company->id, 'partnerId' => $partnerId, 'currency' => $currency, 'modelType' => $modelType,
 		]);
@@ -1481,6 +1483,7 @@ class CustomerInvoiceDashboardController extends Controller
 				'exportUrl'=>route('export.invoice.statement.report', [
 					'company' => $company->id, 'partnerId' => $partnerId, 'currency' => $currency, 'modelType' => $modelType,
 				]),
+				'printUrl'=>null,
 				'backUrl'=>$backUrl,
 			]);
 		}
@@ -1508,8 +1511,16 @@ class CustomerInvoiceDashboardController extends Controller
 			'partners'=>$partners,
 			'showAllPartner'=>$showAllPartner,
 			'filterUrl'=>$filterUrl,
+			// The export and the print carry the period the statement on
+			// screen was built for, not the date inputs, which can change
+			// without being applied.
 			'exportUrl'=>route('export.invoice.statement.report', [
 				'company' => $company->id, 'partnerId' => $partnerId, 'currency' => $currency, 'modelType' => $modelType,
+				'start_date' => $startDate, 'end_date' => $endDate,
+			]),
+			'printUrl'=>route('print.invoice.statement.report', [
+				'company' => $company->id, 'partnerId' => $partnerId, 'currency' => $currency, 'modelType' => $modelType,
+				'start_date' => $startDate, 'end_date' => $endDate,
 			]),
 			'backUrl'=>$backUrl,
         ]);
@@ -1534,20 +1545,89 @@ class CustomerInvoiceDashboardController extends Controller
 	 */
 	public function exportInvoiceStatementReport(Company $company, Request $request, int $partnerId, string $currency, string $modelType)
 	{
+		$payload = $this->statementReportPayload($company, $request, $partnerId, $currency, $modelType);
+		if ($payload === null) {
+			return redirect()->back()->with('fail', __('No Data Found'));
+		}
+		[$headings, $rows, $partner] = $payload;
+
+		$fileNameParts = ['Statement', $partner->getName(), $currency];
+		$fileName = preg_replace('/[^A-Za-z0-9\-]+/', '-', implode('-', $fileNameParts)).'.xlsx';
+
+		return (new CustomerSupplierStatementExport($headings, $rows))->download($fileName);
+	}
+
+	/**
+	 * Print the Statement Report: the same rows as the Excel export, for the
+	 * period the screen was showing, with the Debit and Credit sums and the
+	 * closing balance under them (the workbook's SUM row and last row).
+	 */
+	public function printInvoiceStatementReport(Company $company, Request $request, int $partnerId, string $currency, string $modelType)
+	{
+		$payload = $this->statementReportPayload($company, $request, $partnerId, $currency, $modelType);
+		if ($payload === null) {
+			return redirect()->back()->with('fail', __('No Data Found'));
+		}
+		[$headings, $rows, $partner, $startDate, $endDate] = $payload;
+
+		$fullClassName = '\App\Models\\'.$modelType;
+		$format = fn ($value) => number_format((float) $value, 2);
+
+		return $this->renderReportPrint(
+			company: $company,
+			title: (new $fullClassName())->getCustomerOrSupplierStatementText(),
+			headings: $headings,
+			rows: $rows,
+			meta: [
+				['label' => $modelType === 'SupplierInvoice' ? __('Supplier Name') : __('Customer Name'), 'value' => $partner->getName()],
+				['label' => __('Currency'), 'value' => $currency === 'main_currency' ? __('Main Currency') : strtoupper($currency)],
+				$this->periodMeta($startDate, $endDate),
+			],
+			numericHeadings: ['Debit', 'Credit', 'End Balance'],
+			totals: [
+				'Document No' => __('Total'),
+				'Debit' => $format($rows->sum('Debit')),
+				'Credit' => $format($rows->sum('Credit')),
+				'End Balance' => $format($rows->last()['End Balance'] ?? 0),
+			],
+		);
+	}
+
+	/**
+	 * The Statement Report's rows for the WHOLE period, shared by the Excel
+	 * export and by Print so the two can never disagree. Reuses
+	 * formatForStatementReport() — the exact same source data
+	 * showInvoiceStatementReport() renders on screen — plus start_date/
+	 * end_date/partner_id straight from the request, matching the filter
+	 * form's own submit shape (Statement.vue's submitFilter()).
+	 *
+	 * The running "End Balance" column is recomputed here with the exact
+	 * same formula as Statement.vue's runningBalances (row 0 = its own
+	 * end_balance, every row after = previous running balance + debit -
+	 * credit) — that calculation only ever existed client-side (in the
+	 * Blade original too, per the Vue docblock), so a real number for
+	 * each row has to be computed once here.
+	 *
+	 * @return array{0: array<int, string>, 1: \Illuminate\Support\Collection, 2: Partner, 3: string, 4: string}|null
+	 *         null when the partner is not this company's, or there is nothing to show
+	 */
+	private function statementReportPayload(Company $company, Request $request, int $partnerId, string $currency, string $modelType): ?array
+	{
 		$partnerId = $request->has('partner_id') ? $request->get('partner_id') : $partnerId;
 		$fullClassName = ('\App\Models\\' . $modelType);
 		$clientIdColumnName = $fullClassName::CLIENT_ID_COLUMN_NAME;
 		$startDate = $request->get('start_date', now()->subMonths(12)->format('Y-m-d'));
 		$endDate = $request->get('end_date', now()->format('Y-m-d'));
 
-		$invoices = ('\App\Models\\' . $modelType)::getInvoicesForInvoiceStartAndEndDate($clientIdColumnName, $partnerId, $company, $currency, $startDate, $endDate);
-		$partner = Partner::find($partnerId);
-		if (! $partner) {
-			return redirect()->back()->with('fail', __('No Data Found'));
+		// Scoped to this company: see showInvoiceStatementReport().
+		$partner = Partner::where('company_id', $company->id)->find($partnerId);
+		if (! $partner instanceof Partner) {
+			return null;
 		}
+		$invoices = $fullClassName::getInvoicesForInvoiceStartAndEndDate($clientIdColumnName, $partnerId, $company, $currency, $startDate, $endDate);
 		$invoicesWithItsReceivedMoney = $this->formatForStatementReport($invoices, $partnerId, $startDate, $endDate, $currency, $modelType);
 		if (count($invoicesWithItsReceivedMoney) < 1) {
-			return redirect()->back()->with('fail', __('No Data Found'));
+			return null;
 		}
 
 		$headings = ['#', 'Date', 'Document Type', 'Document No', 'Debit', 'Credit', 'End Balance', 'Comment'];
@@ -1570,10 +1650,7 @@ class CustomerInvoiceDashboardController extends Controller
 			];
 		});
 
-		$fileNameParts = ['Statement', $partner->getName(), $currency];
-		$fileName = preg_replace('/[^A-Za-z0-9\-]+/', '-', implode('-', $fileNameParts)).'.xlsx';
-
-		return (new CustomerSupplierStatementExport($headings, $rows))->download($fileName);
+		return [$headings, $rows, $partner, $startDate, $endDate];
 	}
 
 	protected function getKeysFromStdClass(?\Illuminate\Support\Collection $stdClass , array $keys,array $additionalData = []):array 

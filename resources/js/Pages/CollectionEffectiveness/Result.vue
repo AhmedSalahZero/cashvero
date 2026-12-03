@@ -10,8 +10,9 @@
  */
 import { Link } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
+import { printFormFields } from '@/composables/printFormFields';
 
-defineProps({
+const props = defineProps({
     reportName: String,
     tableHeaders: Array, // ['2025-07-21/2026-07-21'] or one entry per month if isMonthlyReport
     customerOrSupplierNameText: String,
@@ -19,7 +20,13 @@ defineProps({
     allCompanyRow: Object, // { values: { [header]: percent }, total }
     isMonthlyReport: Boolean,
     backUrl: String,
+    // This page is reached by a POST, so printing posts the same filters
+    // to printUrl in a new tab (hidden form below).
+    printUrl: String,
+    printParams: { type: Object, default: () => ({}) },
 });
+
+const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || '';
 
 function formatPercent(value) {
     return Number(value || 0).toFixed(2) + ' %';
@@ -51,7 +58,14 @@ function splitHeader(header) {
             <Link :href="backUrl" class="cvr-btn-secondary inline-flex items-center gap-1 px-3 py-1.5 rounded border text-sm mb-3">
                 {{ $t('← Back to Filters') }}
             </Link>
-            <h1 class="text-xl font-semibold cvr-text-primary mb-6">{{ reportName }}</h1>
+            <div class="flex items-center justify-between gap-3 flex-wrap mb-6">
+                <h1 class="text-xl font-semibold cvr-text-primary">{{ reportName }}</h1>
+                <form v-if="printUrl && rows.length" :action="printUrl" method="POST" target="_blank">
+                    <input type="hidden" name="_token" :value="csrfToken" />
+                    <input v-for="field in printFormFields(printParams)" :key="field.name" type="hidden" :name="field.name" :value="field.value" />
+                    <button type="submit" class="cvr-btn-secondary px-3 py-1.5 rounded border text-sm">{{ $t('🖨️ Print') }}</button>
+                </form>
+            </div>
 
             <div class="cvr-card-bg cvr-border border rounded-lg overflow-x-auto">
                 <table class="text-sm border-collapse w-full">

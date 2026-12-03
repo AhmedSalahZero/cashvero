@@ -16,6 +16,7 @@ use App\Models\MediumTermLoanEarlySettlement;
 use App\Rules\DateMustBeLessThanOrEqualDate;
 use App\Support\ShareholderAccounts\AccountNumberLabel;
 use App\Traits\GeneralFunctions;
+use App\Traits\Reports\PrintsReport;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -77,6 +78,7 @@ use Carbon\Carbon;
  */
 class MediumTermLoanController
 {
+    use PrintsReport;
     use GeneralFunctions;
     protected function applyFilter(Request $request, Collection $collection): Collection
     {
@@ -268,10 +270,6 @@ class MediumTermLoanController
         $breakdown = $mediumTermLoan->getRepaymentBreakdown();
         $isPayableFacility = $mediumTermLoan->isNotConsumedYet();
 
-        $ledger = $isPayableFacility
-            ? $mediumTermLoan->bankStatements()->orderByRaw('full_date asc , id asc')->get()
-            : collect();
-
         return \Inertia\Inertia::render('MediumTermLoan/Statement', [
 			'instructionsUrl' => route('view.instructions', ['company' => $company->id, 'page' => PageInstructions::MTL_STATEMENT, 'financialInstitution' => $financialInstitution->id]),
             'company' => ['id' => $company->id],
@@ -297,24 +295,10 @@ class MediumTermLoanController
             'breakdown' => $breakdown['rows'],
             'totals' => $breakdown['totals'],
             'earlySettlement' => $this->getEarlySettlementForView($company, $mediumTermLoan),
-            'ledger' => $ledger->map(function (\App\Models\MediumTermLoanBankStatement $row) use ($company) {
-                return [
-                    'id' => $row->id,
-                    'date_formatted' => $row->date ? \Carbon\Carbon::make($row->date)->format('d-m-Y') : __('N/A'),
-                    'type' => $row->type,
-                    'is_repayment' => in_array($row->type, [\App\Models\MediumTermLoanBankStatement::INSTALLMENT_REPAYMENT, \App\Models\MediumTermLoanBankStatement::EARLY_SETTLEMENT], true),
-                    'beginning_balance' => (float) $row->beginning_balance,
-                    'debit' => (float) $row->debit,
-                    'credit' => (float) $row->credit,
-                    'interest_amount' => (float) $row->interest_amount,
-                    'end_balance' => (float) $row->end_balance,
-                    'room' => (float) $row->room,
-                    'comment' => AccountNumberLabel::decorateText(
-                        (int) $company->id,
-                        $row->{'comment_'.app()->getLocale()} ?: $row->comment_en
-                    ),
-                ];
-            })->values(),
+            'ledger' => $this->statementLedger($company, $mediumTermLoan, $isPayableFacility),
+            'printUrl' => route('loans.statement.print', [
+                'company' => $company->id, 'financialInstitution' => $financialInstitution->id, 'mediumTermLoan' => $mediumTermLoan->id,
+            ]),
             'backUrl' => route('loans.index', ['company' => $company->id, 'financialInstitution' => $financialInstitution->id]),
             'navUrls' => [
                 'home' => route('home', ['company' => $company->id]),
@@ -324,6 +308,163 @@ class MediumTermLoanController
                 'notifications' => route('view.notifications', ['company' => $company->id, 'type' => 'all']),
             ],
         ]);
+    }
+
+    /**
+     * Print the loan statement: the cards above the tables as summary
+     * lines (each one only when the screen shows it), the installment
+     * breakdown with its totals, and the facility ledger when the loan has
+     * one.
+     */
+    public function printStatement(Company $company, FinancialInstitution $financialInstitution, MediumTermLoan $mediumTermLoan)
+    {
+        $breakdown = $mediumTermLoan->getRepaymentBreakdown();
+        $totals = $breakdown['totals'];
+        $isPayableFacility = $mediumTermLoan->isNotConsumedYet();
+        $earlySettlement = $this->getEarlySettlementForView($company, $mediumTermLoan);
+        $format = fn ($value) => number_format((float) $value, 2);
+        // "Principle" alone is the sales module's word for a brand; on a
+        // loan it is the principal, which "Principle Amount" names.
+        $interest = fn (string $label) => __('Interest').' · '.__($label);
+        $principle = fn (string $label) => __('Principle Amount').' · '.__($label);
+
+        $meta = [
+            ['label' => __('Bank'), 'value' => $financialInstitution->getName()],
+            ['label' => __('Account Number'), 'value' => AccountNumberLabel::forOwnedInstrument($mediumTermLoan)],
+            ['label' => __('Currency'), 'value' => $mediumTermLoan->getCurrencyFormatted()],
+            ['label' => __('Contract Dates'), 'value' => $mediumTermLoan->getStartDateFormatted().' → '.$mediumTermLoan->getEndDateFormatted().' · '.number_format($mediumTermLoan->getInterestRate(), 2).' %'],
+            ['label' => $interest('Total Due (scheduled)'), 'value' => $format($totals['interest_due'])],
+            ['label' => $interest('Paid'), 'value' => $format($totals['interest_paid'])],
+        ];
+        if ($totals['interest_waived'] > 0) {
+            $meta[] = ['label' => $interest('Waived (Early Settlement)'), 'value' => $format($totals['interest_waived'])];
+        }
+        $meta[] = ['label' => $interest('Remaining'), 'value' => $format($totals['interest_remaining'])];
+        $meta[] = ['label' => $principle('Total Due (scheduled)'), 'value' => $format($totals['principle_due'])];
+        $meta[] = ['label' => $principle('Paid'), 'value' => $format($totals['principle_paid'])];
+        if ($totals['principle_early_settled'] > 0) {
+            $meta[] = ['label' => $principle('Paid By Early Settlement'), 'value' => $format($totals['principle_early_settled'])];
+        }
+        $meta[] = ['label' => $principle('Remaining'), 'value' => $format($totals['principle_remaining'])];
+        if ($isPayableFacility) {
+            $room = $mediumTermLoan->getAvailableRoomAt();
+            $meta[] = ['label' => __('Facility').' · '.__('Limit'), 'value' => $format($mediumTermLoan->getLimit())];
+            $meta[] = ['label' => __('Facility').' · '.__('Drawn'), 'value' => $format((float) $mediumTermLoan->getLimit() - $room)];
+            $meta[] = ['label' => __('Facility').' · '.__('Available Room'), 'value' => $format($room)];
+        }
+        if ($earlySettlement !== null) {
+            $meta[] = ['label' => __('Early Settlement').' · '.__('Date'), 'value' => $earlySettlement['date_formatted']];
+            $meta[] = ['label' => __('Early Settlement Amount'), 'value' => $format($earlySettlement['amount'])];
+            $meta[] = ['label' => __('Early Settlement Fees'), 'value' => $format($earlySettlement['fee_amount'])];
+            $meta[] = ['label' => __('Paid From'), 'value' => trim($earlySettlement['account_type_name'].' · '.$earlySettlement['account_number'], ' ·')];
+            $meta[] = ['label' => __('Remaining Principle Settled'), 'value' => $format($earlySettlement['principle_settled'])];
+            $meta[] = ['label' => __('Interest Waived'), 'value' => $format($earlySettlement['interest_waived'])];
+        }
+
+        $sections = [[
+            'title' => __('Installment Breakdown'),
+            'headings' => [
+                '#', 'Date', 'Status',
+                'Installment Due', 'Installment Paid', 'Installment Left',
+                'Interest Due', 'Interest Paid', 'Interest Left',
+                'Principle Due', 'Principle Paid', 'Principle Left',
+            ],
+            'rows' => array_map(fn (array $row) => [
+                '#' => $row['number'],
+                'Date' => $row['date_formatted'],
+                'Status' => __($row['status']),
+                'Installment Due' => $row['installment_due'],
+                'Installment Paid' => $row['installment_paid'],
+                'Installment Left' => $row['installment_remaining'],
+                'Interest Due' => $row['interest_due'],
+                'Interest Paid' => $row['interest_paid'],
+                'Interest Left' => $row['interest_remaining'],
+                'Principle Due' => $row['principle_due'],
+                'Principle Paid' => $row['principle_paid'],
+                'Principle Left' => $row['principle_remaining'],
+            ], $breakdown['rows']),
+            'numericHeadings' => [
+                'Installment Due', 'Installment Paid', 'Installment Left',
+                'Interest Due', 'Interest Paid', 'Interest Left',
+                'Principle Due', 'Principle Paid', 'Principle Left',
+            ],
+            'totals' => $breakdown['rows'] === [] ? null : [
+                'Status' => __('Total'),
+                'Installment Due' => $format($totals['installment_due']),
+                'Installment Paid' => $format($totals['installment_paid']),
+                'Installment Left' => $format($totals['installment_remaining']),
+                'Interest Due' => $format($totals['interest_due']),
+                'Interest Paid' => $format($totals['interest_paid']),
+                'Interest Left' => $format($totals['interest_remaining']),
+                'Principle Due' => $format($totals['principle_due']),
+                'Principle Paid' => $format($totals['principle_paid']),
+                'Principle Left' => $format($totals['principle_remaining']),
+            ],
+        ]];
+
+        if ($isPayableFacility) {
+            $sections[] = [
+                'title' => __('Facility Ledger'),
+                'headings' => ['#', 'Date', 'Description', 'Beginning', 'Drawn (Credit)', 'Principle (Debit)', 'Interest Paid', 'End Balance', 'Room'],
+                'rows' => collect($this->statementLedger($company, $mediumTermLoan, true))->values()->map(fn (array $row, int $index) => [
+                    '#' => $index + 1,
+                    'Date' => $row['date_formatted'],
+                    // The screen's wording for each kind of movement.
+                    'Description' => trim(($row['type'] === 'early_settlement'
+                        ? __('Early Settlement')
+                        : ($row['is_repayment'] ? __('Installment Repayment') : __('Drawdown'))).($row['comment'] ? ' — '.$row['comment'] : '')),
+                    'Beginning' => $row['beginning_balance'],
+                    'Drawn (Credit)' => $row['credit'],
+                    'Principle (Debit)' => $row['debit'],
+                    'Interest Paid' => $row['interest_amount'],
+                    'End Balance' => $row['end_balance'],
+                    'Room' => $row['room'],
+                ])->all(),
+                'numericHeadings' => ['Beginning', 'Drawn (Credit)', 'Principle (Debit)', 'Interest Paid', 'End Balance', 'Room'],
+                'totals' => null,
+            ];
+        }
+
+        return $this->renderReportPrint(
+            company: $company,
+            title: __('MTL Statement —').' '.$mediumTermLoan->getName(),
+            headings: [],
+            rows: [],
+            meta: $meta,
+            sections: $sections,
+        );
+    }
+
+    /**
+     * The facility ledger of a loan drawn from here, shared by the statement
+     * page and its print. A loan drawn before CashVero has none.
+     *
+     * @return Collection one array per facility bank statement line
+     */
+    private function statementLedger(Company $company, MediumTermLoan $mediumTermLoan, bool $isPayableFacility): Collection
+    {
+        $ledger = $isPayableFacility
+            ? $mediumTermLoan->bankStatements()->orderByRaw('full_date asc , id asc')->get()
+            : collect();
+
+        return $ledger->map(function (\App\Models\MediumTermLoanBankStatement $row) use ($company) {
+            return [
+                'id' => $row->id,
+                'date_formatted' => $row->date ? \Carbon\Carbon::make($row->date)->format('d-m-Y') : __('N/A'),
+                'type' => $row->type,
+                'is_repayment' => in_array($row->type, [\App\Models\MediumTermLoanBankStatement::INSTALLMENT_REPAYMENT, \App\Models\MediumTermLoanBankStatement::EARLY_SETTLEMENT], true),
+                'beginning_balance' => (float) $row->beginning_balance,
+                'debit' => (float) $row->debit,
+                'credit' => (float) $row->credit,
+                'interest_amount' => (float) $row->interest_amount,
+                'end_balance' => (float) $row->end_balance,
+                'room' => (float) $row->room,
+                'comment' => AccountNumberLabel::decorateText(
+                    (int) $company->id,
+                    $row->{'comment_'.app()->getLocale()} ?: $row->comment_en
+                ),
+            ];
+        })->values();
     }
 
     /**

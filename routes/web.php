@@ -282,7 +282,7 @@ Route::group(
                     Route::get('other-dues/partners', 'OtherDuesController@partners')->name('other-dues.partners');
                     Route::post('other-dues', 'OtherDuesController@store')->name('other-dues.store');
 					Route::get('ajax-refresh-limits-chart', 'CustomerInvoiceDashboardController@refreshBankMovementChart')->name('refresh.chart.limits.data') ; // ajax request
-					Route::get('/get-customers-from-currencies/{modelType}', 'AgingController@getCustomersFromBusinessUnitsAndCurrencies')->name('get.customers.or.suppliers.from.business.units.currencies');
+					Route::get('/get-customers-from-currencies/{modelType}', 'AgingController@getCustomersFromBusinessUnitsAndCurrencies')->whereIn('modelType', ['CustomerInvoice', 'SupplierInvoice'])->name('get.customers.or.suppliers.from.business.units.currencies');
                     Route::get('/get-customers-for-settlement-of-opening-balance', 'MoneyReceivedController@getCustomersWithOpeningBalance')->name('get.customers.of.opening-balance');
                     Route::get('/get-suppliers-for-settlement-of-opening-balance', 'MoneyPaymentController@getSuppliersWithOpeningBalance')->name('get.suppliers.of.opening-balance');
 					
@@ -495,6 +495,7 @@ Route::group(
                     Route::get('financial-institutions/{financialInstitution}/medium-term-loan/create', 'MediumTermLoanController@create')->name('loans.create');
                     Route::post('financial-institutions/{financialInstitution}/medium-term-loan/store', 'MediumTermLoanController@store')->name('loans.store');
                     Route::get('financial-institutions/{financialInstitution}/medium-term-loan/{mediumTermLoan}/statement', 'MediumTermLoanController@statement')->name('loans.statement');
+                    Route::get('financial-institutions/{financialInstitution}/medium-term-loan/{mediumTermLoan}/statement/print', 'MediumTermLoanController@printStatement')->name('loans.statement.print');
                     Route::get('financial-institutions/{financialInstitution}/medium-term-loan/{mediumTermLoan}/edit', 'MediumTermLoanController@edit')->name('loans.edit');
                     Route::put('financial-institutions/{financialInstitution}/medium-term-loan/{mediumTermLoan}/update', 'MediumTermLoanController@update')->name('loans.update');
                     Route::delete('financial-institutions/{financialInstitution}/medium-term-loan/{mediumTermLoan}/delete', 'MediumTermLoanController@destroy')->name('loans.destroy');
@@ -695,20 +696,29 @@ Route::group(
                     
                     
                     
-                    Route::get('aging-analysis/{modelType}', 'AgingController@index')->name('view.aging.analysis');
-                    Route::post('aging-analysis/{modelType}', 'AgingController@result')->name('result.aging.analysis');
+                    Route::get('aging-analysis/{modelType}', 'AgingController@index')
+                        ->whereIn('modelType', ['CustomerInvoice', 'SupplierInvoice'])
+                        ->name('view.aging.analysis');
+                    Route::post('aging-analysis/{modelType}', 'AgingController@result')
+                        ->whereIn('modelType', ['CustomerInvoice', 'SupplierInvoice'])
+                        ->name('result.aging.analysis');
+                    Route::post('aging-analysis/{modelType}/print', 'AgingController@print')
+                        ->whereIn('modelType', ['CustomerInvoice', 'SupplierInvoice'])
+                        ->name('print.aging.analysis');
                     
                     
                     
                     
                     Route::get('effectiveness-index-report/collection', 'CollectionEffectivenessIndexController@index')->name('view.collections.effectiveness.index');
                     Route::post('effectiveness-index-report/collection', 'CollectionEffectivenessIndexController@result')->name('result.collections.effectiveness.index');
+                    Route::post('effectiveness-index-report/collection/print', 'CollectionEffectivenessIndexController@print')->name('print.collections.effectiveness.index');
                     // Supplier-side counterpart — completes what the controller's
                     // own modelType-detection logic (in_array('collection', $request->segments()))
                     // was already written to support; only this route + the
                     // sidebar entry were ever missing. See CollectionEffectivenessIndexController's docblock.
                     Route::get('effectiveness-index-report/payment', 'CollectionEffectivenessIndexController@index')->name('view.payments.effectiveness.index');
                     Route::post('effectiveness-index-report/payment', 'CollectionEffectivenessIndexController@result')->name('result.payments.effectiveness.index');
+                    Route::post('effectiveness-index-report/payment/print', 'CollectionEffectivenessIndexController@print')->name('print.payments.effectiveness.index');
 
 
                     Route::get('safe-statement', 'SafeStatementController@index')->name('view.safe.statement');
@@ -735,6 +745,7 @@ Route::group(
                      */
                     Route::get('taxes-insurance-statement', 'TaxesInsuranceStatementController@index')->name('view.taxes.insurance.statement');
                     Route::get('taxes-insurance-statement/result', 'TaxesInsuranceStatementController@result')->name('result.taxes.insurance.statement');
+                    Route::get('taxes-insurance-statement/print', 'TaxesInsuranceStatementController@print')->name('print.taxes.insurance.statement');
                     
                     
                     Route::get('show-bank-statement', 'BankStatementController@index')->name('view.bank.statement');
@@ -755,6 +766,7 @@ Route::group(
                     // reachable without knowing the leasing company first.
                     Route::get('leasing-contract-statement', 'LeasingContractStatementController@index')->name('view.leasing.contract.statement');
                     Route::get('leasing-contract-statement/result', 'LeasingContractStatementController@result')->name('result.leasing.contract.statement');
+                    Route::get('leasing-contract-statement/print', 'LeasingContractStatementController@print')->name('print.leasing.contract.statement');
                     Route::get('leasing-contract-statement/currencies', 'LeasingContractStatementController@getCurrencies')->name('leasing.contract.statement.currencies');
                     Route::get('leasing-contract-statement/contracts', 'LeasingContractStatementController@getContracts')->name('leasing.contract.statement.contracts');
 
@@ -838,6 +850,9 @@ Route::group(
                      * so anything else 404s instead of reaching the
                      * controller and blowing up on an unknown class.
                      */
+                    Route::get('customer-balances/{modelType}/print', 'BalancesController@print')
+                        ->whereIn('modelType', ['CustomerInvoice', 'SupplierInvoice'])
+                        ->name('print.balances');
                     Route::get('customer-balances/{modelType}', 'BalancesController@index')
                         ->whereIn('modelType', ['CustomerInvoice', 'SupplierInvoice'])
                         ->name('view.balances');
@@ -853,6 +868,9 @@ Route::group(
                     Route::get('/customer-balances/invoices-report/{partnerId}/{currency}/{modelType}/print', 'CustomerInvoiceDashboardController@printInvoiceReport')->name('print.invoice.report');
                     Route::get('/customer-balances/invoices-statement-report/{partnerId}/{currency}/{modelType}', 'CustomerInvoiceDashboardController@showInvoiceStatementReport')->name('view.invoice.statement.report');
                     Route::get('/customer-balances/invoices-statement-report/{partnerId}/{currency}/{modelType}/export', 'CustomerInvoiceDashboardController@exportInvoiceStatementReport')->name('export.invoice.statement.report');
+                    Route::get('/customer-balances/invoices-statement-report/{partnerId}/{currency}/{modelType}/print', 'CustomerInvoiceDashboardController@printInvoiceStatementReport')
+                        ->whereIn('modelType', ['CustomerInvoice', 'SupplierInvoice'])
+                        ->name('print.invoice.statement.report');
                     Route::get('/customer-balances/total-net-balance-details/{currency}/{modelType}', 'BalancesController@showTotalNetBalanceDetailsReport')->name('show.total.net.balance.in');
                     /**
                      * Internal settlement — offsets a partner who is
@@ -871,6 +889,8 @@ Route::group(
                     // Result.vue's exportExcel() — see CashFlowReportController::exportExcel()'s
                     // own docblock for why this report's export can't be a simple GET.
                     Route::post('cashflow-report-export', 'CashFlowReportController@exportExcel')->name('export.cashflow.report');
+                    // POST for the same reason: prints the table the page already computed.
+                    Route::post('cashflow-report-print', 'CashFlowReportController@print')->name('print.cashflow.report');
 					
 					Route::prefix('reports/consolidated-cash-flow')
                 ->name('reports.consolidated-cash-flow.')
@@ -878,6 +898,7 @@ Route::group(
                     Route::get('/', [\App\Http\Controllers\Reports\ConsolidatedCashFlowReportController::class, 'index'])->name('index');
                     Route::get('/result', [\App\Http\Controllers\Reports\ConsolidatedCashFlowReportController::class, 'result'])->name('result');
                     Route::get('/export', [\App\Http\Controllers\Reports\ConsolidatedCashFlowReportController::class, 'exportExcel'])->name('export');
+                    Route::get('/print', [\App\Http\Controllers\Reports\ConsolidatedCashFlowReportController::class, 'print'])->name('print');
                 });
 				
                     Route::delete('delete-cashflow-report/{cashflowReport}', 'CashFlowReportController@destroy')->name('delete.cashflow.report');

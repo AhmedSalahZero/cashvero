@@ -6,6 +6,7 @@ use App\Exports\CashFlowMatrixExport;
 use App\Models\Company;
 use App\Models\Contract;
 use App\Services\Reports\ConsolidatedCashFlowService;
+use App\Traits\Reports\PrintsReport;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
@@ -42,6 +43,15 @@ use Inertia\Inertia;
  */
 class ConsolidatedCashFlowReportController
 {
+    use PrintsReport;
+
+    /** The filters the export and print links carry over from the screen. */
+    private const FILTER_KEYS = [
+        'start_date', 'end_date', 'report_interval', 'contract_ids', 'currencies', 'min_end_year',
+        'customer_past_due_percentages', 'customer_past_due_days',
+        'supplier_past_due_percentages', 'supplier_past_due_days',
+    ];
+
     public function index(Company $company)
     {
         $activeContracts = Contract::query()
@@ -101,11 +111,8 @@ class ConsolidatedCashFlowReportController
             ],
             'urls' => [
                 'index' => route('reports.consolidated-cash-flow.index', ['company' => $company->id]),
-                'exportExcel' => route('reports.consolidated-cash-flow.export', array_merge(['company' => $company->id], $request->only([
-                    'start_date', 'end_date', 'report_interval', 'contract_ids', 'currencies', 'min_end_year',
-                    'customer_past_due_percentages', 'customer_past_due_days',
-                    'supplier_past_due_percentages', 'supplier_past_due_days',
-                ]))),
+                'exportExcel' => route('reports.consolidated-cash-flow.export', array_merge(['company' => $company->id], $request->only(self::FILTER_KEYS))),
+                'print' => route('reports.consolidated-cash-flow.print', array_merge(['company' => $company->id], $request->only(self::FILTER_KEYS))),
             ],
         ]));
     }
@@ -130,8 +137,96 @@ class ConsolidatedCashFlowReportController
                 ->with('fail', $e->getMessage());
         }
 
+        // Named as on screen: a week number alone repeats when the report runs into a new year.
+        $periodLabels = array_map(fn ($wk) => $this->screenPeriodLabel($payload, (string) $wk), array_keys($payload['weeks']));
+        $headings = array_merge([__('Item')], $periodLabels, [__('Total')]);
+        $rows = $this->matrixRows($payload);
+
+        $displayCurrency = (string) ($payload['displayCurrency'] ?? '');
+        $fileNameParts = ['Consolidated-Cash-Flow', $displayCurrency !== '' ? $displayCurrency : ($payload['currencyName'] ?? null)];
+        $fileName = preg_replace('/[^A-Za-z0-9\-]+/', '-', implode('-', array_filter($fileNameParts))).'.xlsx';
+
+        // الأرقام كلها بالعملة الوظيفية وليست بعملة الفلتر، فلازم العنوان يوضح ده
+        $sheetTitle = (string) ($payload['title'] ?? __('Consolidated Cash Flow Report'));
+        if ($displayCurrency !== '') {
+            $sheetTitle .= ' — '.__('All amounts are shown in').' '.$displayCurrency;
+        }
+
+        return (new CashFlowMatrixExport($headings, $rows, $sheetTitle))->download($fileName);
+    }
+
+    /**
+     * Print sheet — same filters, validation and build() call as result(),
+     * with the rows of the Excel export. The periods are named the way the
+     * screen names them (a week carries its year and dates) and split into
+     * tables of twelve.
+     */
+    public function print(Company $company, Request $request, ConsolidatedCashFlowService $service)
+    {
+        $validated = $this->validateRequest($company, $request);
+        $request->merge($validated);
+
+        try {
+            $payload = $service->build($company, $request);
+        } catch (\Throwable $e) {
+            return redirect()
+                ->route('reports.consolidated-cash-flow.index', ['company' => $company->id])
+                ->with('fail', $e->getMessage());
+        }
+
+        $periodLabels = array_map(fn ($wk) => $this->screenPeriodLabel($payload, (string) $wk), array_keys($payload['weeks']));
+        $sections = $this->matrixPrintSections($periodLabels, $this->matrixRows($payload));
+
+        $meta = [
+            ['label' => __('All amounts are shown in:'), 'value' => (string) ($payload['displayCurrency'] ?? '')],
+            ['label' => __('Contracts filter currencies:'), 'value' => ! empty($validated['currencies']) ? implode(', ', $validated['currencies']) : __('All')],
+        ];
+        if (! empty($validated['min_end_year'])) {
+            $meta[] = ['label' => __('Contracts ending in/after:'), 'value' => (string) $validated['min_end_year']];
+        }
+        $meta[] = $this->periodMeta($validated['start_date'], $validated['end_date']);
+
+        return $this->renderReportPrint($company, $payload['title'], [], [], $meta, [], null, $sections);
+    }
+
+    /**
+     * The period name the screen shows (Result.vue periodLabel()), used by
+     * the print sheet and the Excel export. A week also carries its dates,
+     * because neither prints the screen's Start Date and End Date rows.
+     */
+    private function screenPeriodLabel(array $payload, string $wk): string
+    {
+        $interval = $payload['reportInterval'] ?? null;
+        $range = $payload['dates'][$wk] ?? [];
+
+        if ($interval === 'weekly') {
+            $label = 'Week '.($payload['weeks'][$wk] ?? $wk).' ['.(explode('-', $wk)[1] ?? '').']';
+
+            return isset($range['start_date'], $range['end_date'])
+                ? $label.' ('.$range['start_date'].' – '.$range['end_date'].')'
+                : $label;
+        }
+        if ($interval === 'monthly') {
+            return ! empty($range['start_date'])
+                ? \Carbon\Carbon::parse($range['start_date'])->format('m-Y')
+                : (string) ($payload['weeks'][$wk] ?? $wk);
+        }
+
+        return (string) ($range['start_date'] ?? $wk);
+    }
+
+    /**
+     * The report's lines in screen order, as {label, type, values, total}.
+     * Rows are shaped to mirror the on-screen table's original structure
+     * (_table.blade.php, pre-migration): Section A (banks), one block per
+     * contract (inflow/outflow/net), the unallocated cash-out row, then
+     * Section C's grand totals.
+     *
+     * @return array<int, array{label: string, type: string, values: array<int, float>, total: float}>
+     */
+    private function matrixRows(array $payload): array
+    {
         $weekKeys = array_keys($payload['weeks']);
-        $periodLabels = array_map(fn ($wk) => (string) ($payload['weeks'][$wk] ?? $wk), $weekKeys);
         $rowTotal = static function (array $values) {
             return array_sum(array_map('floatval', $values));
         };
@@ -139,7 +234,6 @@ class ConsolidatedCashFlowReportController
             return array_map(fn ($wk) => (float) ($series[$wk] ?? 0), $weekKeys);
         };
 
-        $headings = array_merge([__('Item')], $periodLabels, [__('Total')]);
         $rows = [];
 
         $rows[] = ['label' => __('Section A — Company level (Cash & Banks Balance)'), 'type' => 'section', 'values' => [], 'total' => 0];
@@ -182,17 +276,8 @@ class ConsolidatedCashFlowReportController
         $lastAccumulated = $gtAccumulated !== [] ? $gtAccumulated[count($gtAccumulated) - 1] : 0.0;
         $rows[] = ['label' => __('Accumulated Net Cash (+/-)'), 'type' => 'total', 'values' => $gtAccumulated, 'total' => $lastAccumulated];
 
-        $displayCurrency = (string) ($payload['displayCurrency'] ?? '');
-        $fileNameParts = ['Consolidated-Cash-Flow', $displayCurrency !== '' ? $displayCurrency : ($payload['currencyName'] ?? null)];
-        $fileName = preg_replace('/[^A-Za-z0-9\-]+/', '-', implode('-', array_filter($fileNameParts))).'.xlsx';
 
-        // الأرقام كلها بالعملة الوظيفية وليست بعملة الفلتر، فلازم العنوان يوضح ده
-        $sheetTitle = (string) ($payload['title'] ?? __('Consolidated Cash Flow Report'));
-        if ($displayCurrency !== '') {
-            $sheetTitle .= ' — '.__('All amounts are shown in').' '.$displayCurrency;
-        }
-
-        return (new CashFlowMatrixExport($headings, $rows, $sheetTitle))->download($fileName);
+        return $rows;
     }
 
     /**

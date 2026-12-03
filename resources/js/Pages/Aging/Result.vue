@@ -26,6 +26,7 @@ import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue';
 import { Link } from '@inertiajs/vue3';
 import AppLayout from '@/Layouts/AppLayout.vue';
 import AgingDivergingBarChart from '@/Components/Charts/AgingDivergingBarChart.vue';
+import { printFormFields } from '@/composables/printFormFields';
 import * as am4core from '@amcharts/amcharts4/core';
 import * as am4charts from '@amcharts/amcharts4/charts';
 import am4themes_animated from '@amcharts/amcharts4/themes/animated';
@@ -43,7 +44,13 @@ const props = defineProps({
     totalsRow: Object,
     charts: Object, // { [chartName]: [{ item, value, percentage }] }
     backUrl: String,
+    // This page is reached by a POST, so printing posts the same filters
+    // to printUrl in a new tab (form next to the title).
+    printUrl: String,
+    printParams: { type: Object, default: () => ({}) },
 });
+
+const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || '';
 
 /* ── Charts. The ORIGINAL CashVero Aging report (still-Blade version)
    uses 3 donut/pie charts — not bars for the detail breakdowns. That
@@ -218,7 +225,14 @@ function dateRange(kind, interval) {
             <Link :href="backUrl" class="cvr-btn-secondary inline-flex items-center gap-1 px-3 py-1.5 rounded border text-sm mb-3">
                 {{ $t('← Back to') }} {{ customersOrSupplierAgingText }} {{ $t('Filters') }}
             </Link>
-            <h1 class="text-xl font-semibold cvr-text-primary mb-1">{{ customersOrSupplierAgingText }}</h1>
+            <div class="flex items-center justify-between gap-3 flex-wrap">
+                <h1 class="text-xl font-semibold cvr-text-primary mb-1">{{ customersOrSupplierAgingText }}</h1>
+                <form v-if="printUrl && clientRows.length" :action="printUrl" method="POST" target="_blank">
+                    <input type="hidden" name="_token" :value="csrfToken" />
+                    <input v-for="field in printFormFields(printParams)" :key="field.name" type="hidden" :name="field.name" :value="field.value" />
+                    <button type="submit" class="cvr-btn-secondary px-3 py-1.5 rounded border text-sm">{{ $t('🖨️ Print') }}</button>
+                </form>
+            </div>
             <p class="text-sm cvr-text-muted mb-6">{{ $t('As of') }} {{ agingDate }}</p>
 
             <!-- Chart breakdowns -->

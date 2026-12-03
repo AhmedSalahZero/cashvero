@@ -172,6 +172,88 @@ class EarlySettlementTest extends TestCase
             ->all();
     }
 
+    /* ── printing the loan statement ───────────────────────────────── */
+
+    private function statementUrl(string $suffix = ''): string
+    {
+        return route('loans.statement'.$suffix, [
+            'company' => $this->company->id,
+            'financialInstitution' => $this->bank->id,
+            'mediumTermLoan' => $this->loan->id,
+        ]);
+    }
+
+    private function pageProps($response): array
+    {
+        return $response->assertOk()->viewData('page')['props'];
+    }
+
+    private function printer(): User
+    {
+        return $this->makeUser(['medium_term_loan.view', 'medium_term_loan.export'], $this->company);
+    }
+
+    public function test_the_printed_statement_carries_the_installments_and_the_cards_of_the_screen(): void
+    {
+        $user = $this->printer();
+        $screen = $this->pageProps($this->actingAs($user)->get($this->statementUrl()));
+        $sheet = $this->pageProps($this->actingAs($user)->get($this->statementUrl('.print')));
+
+        $this->assertSame($this->statementUrl('.print'), $screen['printUrl']);
+        $this->assertCount($screen['loan']['is_payable_facility'] ? 2 : 1, $sheet['sections']);
+
+        $installments = $sheet['sections'][0];
+        $this->assertSame(__('Installment Breakdown'), $installments['title']);
+        $this->assertSame([
+            '#', 'Date', 'Status',
+            'Installment Due', 'Installment Paid', 'Installment Left',
+            'Interest Due', 'Interest Paid', 'Interest Left',
+            'Principle Due', 'Principle Paid', 'Principle Left',
+        ], $installments['headings']);
+        $this->assertCount(6, $installments['rows']);
+        $this->assertEquals(50000.0, $installments['rows'][2]['Installment Paid']);
+        $this->assertEquals(50000.0, $installments['rows'][2]['Installment Left']);
+        $this->assertSame(number_format($screen['totals']['installment_paid'], 2), $installments['totals']['Installment Paid']);
+        $this->assertSame(number_format(250000, 2), $installments['totals']['Installment Paid']);
+
+        $meta = collect($sheet['meta'])->pluck('value', 'label');
+        $this->assertSame(number_format(120000, 2), $meta[__('Interest').' · '.__('Total Due (scheduled)')]);
+        $this->assertSame(number_format($screen['totals']['principle_remaining'], 2), $meta[__('Principle Amount').' · '.__('Remaining')]);
+        // Lines the screen only shows when there is something to show
+        $this->assertArrayNotHasKey(__('Interest').' · '.__('Waived (Early Settlement)'), $meta->all());
+        $this->assertArrayNotHasKey(__('Early Settlement Amount'), $meta->all());
+    }
+
+    public function test_the_printed_statement_shows_the_early_settlement_once_there_is_one(): void
+    {
+        $this->settleEarly()->assertSessionHasNoErrors();
+
+        $sheet = $this->pageProps($this->actingAs($this->printer())->get($this->statementUrl('.print')));
+        $meta = collect($sheet['meta'])->pluck('value', 'label');
+
+        $this->assertSame(number_format(290000, 2), $meta[__('Early Settlement Amount')]);
+        $this->assertSame(number_format(5000, 2), $meta[__('Early Settlement Fees')]);
+        $this->assertArrayHasKey(__('Interest').' · '.__('Waived (Early Settlement)'), $meta->all());
+        $this->assertArrayHasKey(__('Principle Amount').' · '.__('Paid By Early Settlement'), $meta->all());
+    }
+
+    public function test_printing_the_statement_needs_the_export_permission(): void
+    {
+        $this->actingAs($this->actor)->get($this->statementUrl('.print'))->assertForbidden();
+    }
+
+    public function test_a_loan_of_another_company_cannot_be_printed(): void
+    {
+        $otherBank = $this->bank($this->makeCompany());
+        $foreign = $this->mediumTermLoan($otherBank, ['currency' => $this->currency, 'limit' => 1000, 'duration' => 6]);
+
+        $this->actingAs($this->printer())->get(route('loans.statement.print', [
+            'company' => $this->company->id,
+            'financialInstitution' => $this->bank->id,
+            'mediumTermLoan' => $foreign->id,
+        ]))->assertNotFound();
+    }
+
     public function test_the_preview_starts_from_the_partially_paid_installment(): void
     {
         $preview = $this->loan->getEarlySettlementPreview();

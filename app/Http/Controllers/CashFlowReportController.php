@@ -26,6 +26,7 @@ use App\Models\TimeOfDeposit;
 use App\Services\Reports\CashFlowCompanyPeriodBatchLoader;
 use App\Services\Reports\CashFlowContractDetailPeriodBatchLoader;
 use App\Traits\GeneralFunctions;
+use App\Traits\Reports\PrintsReport;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -80,6 +81,7 @@ use Inertia\Inertia;
 class CashFlowReportController
 {
     use GeneralFunctions;
+    use PrintsReport;
     public function index(Company $company)
 	{
 		$cashflowReports = $company->cashflowReports->where('is_contract',0);
@@ -289,6 +291,12 @@ class CashFlowReportController
 		$title = $request->has('title') ? $request->get('title') : __('Company Cash Flow') . ' [ ' . $reportInterval . ' ]' ;
 		
 		// $reportInterval = 'daily';
+		// The page and the readers below look rows up by their English names
+		// ('Total Cash Inflow', 'Customers Invoices' ...). The rows are built in
+		// English and the page translates them where it shows them.
+		$screenLocale = app()->getLocale();
+		app()->setLocale('en');
+		try {
 		$result = [];
 		$letterOfGuaranteeModelData = [];
 		$incomingTransferModelData = [];
@@ -496,6 +504,9 @@ class CashFlowReportController
 		$result['suppliers'] = collect($result['suppliers'])->sortBy(function ($value, $key) use ($orderByKeys) {
 			return array_search($key, $orderByKeys);
 		})->toArray();
+		} finally {
+			app()->setLocale($screenLocale);
+		}
 
 		if ($returnResultAsArray) {
 			return [
@@ -605,6 +616,30 @@ class CashFlowReportController
 	}
 
 	/**
+	 * The print sheet of Company and Contract Cash Flow. Like exportExcel(),
+	 * it prints the rows Result.vue already computed for the open currency
+	 * tab and never recomputes them. The periods are split into tables of
+	 * twelve, so a year of weeks still fits an A4 page.
+	 */
+	public function print(Company $company, Request $request)
+	{
+		$payload = json_decode((string) $request->input('payload', '{}'), true);
+		if (! is_array($payload)) {
+			$payload = [];
+		}
+
+		$title = is_scalar($payload['title'] ?? null) ? (string) $payload['title'] : __('Cash Flow Report');
+		$periodLabels = array_map(fn ($label) => is_scalar($label) ? (string) $label : '', array_values((array) ($payload['periodLabels'] ?? [])));
+		$sections = $this->matrixPrintSections($periodLabels, (array) ($payload['rows'] ?? []));
+
+		$currency = $payload['currencyLabel'] ?? $payload['currency'] ?? '';
+		$currency = is_scalar($currency) ? (string) $currency : '';
+		$meta = $currency !== '' ? [['label' => __('Currency'), 'value' => $currency]] : [];
+
+		return $this->renderReportPrint($company, $title, [], [], $meta, [], null, $sections);
+	}
+
+	/**
 	 * Shared extra props for both result() view branches (cached-replay
 	 * and freshly-computed) — company/urls/cashflowReport, none of which
 	 * affect the calculation itself.
@@ -637,6 +672,7 @@ class CashFlowReportController
 				'adjustLoanPastDueInstallments' => route('adjust.loan.past.dues.installments', ['company' => $company->id]),
 				'saveProjection' => route('save.projection', ['company' => $company->id]),
 				'exportExcel' => route('export.cashflow.report', ['company' => $company->id]),
+				'print' => route('print.cashflow.report', ['company' => $company->id]),
 			],
 		];
 	}

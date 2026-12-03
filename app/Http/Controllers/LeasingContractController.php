@@ -154,6 +154,7 @@ class LeasingContractController
                 'leasingCompany' => ['id' => $leasingCompany->id, 'name' => $leasingCompany->getName()],
                 'backUrl' => route('leasing.contracts.index', ['company' => $company->id, 'leasingCompany' => $leasingCompany->id]),
                 'backLabel' => __('Back to Leasing Contracts'),
+                'printUrl' => LeasingContractStatementController::printUrl($company, $leasingContract),
                 'navUrls' => [
                     'home' => route('home', ['company' => $company->id]),
                     'bank_accounts' => route('view.financial.institutions', ['company' => $company->id, 'active' => 'bank']),

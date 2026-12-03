@@ -40,6 +40,7 @@ const props = defineProps({
     showAllPartner: Boolean,
     filterUrl: String,
     exportUrl: String,
+    printUrl: String, // built by the server for the period on screen
     backUrl: String,
     invoicesWithItsReceivedMoney: Array, // [{ date, document_type, document_no, debit, credit, end_balance, comment }]
 });
@@ -122,9 +123,16 @@ function balanceColorVar(balance) {
                     <span v-if="partnerName" class="cvr-text-secondary font-normal">— {{ partnerName }}</span>
                     <span class="cvr-text-secondary font-normal">[ {{ currencyLabel(currency) }} ]</span>
                 </h1>
-                <a v-if="exportUrl && rows.length" :href="exportUrl" class="cvr-btn-secondary px-3 py-1.5 rounded border text-sm">
-                    {{ $t('⬇️ Export to Excel') }}
-                </a>
+                <div class="flex items-center gap-2">
+                    <a v-if="exportUrl && rows.length" :href="exportUrl" class="cvr-btn-secondary px-3 py-1.5 rounded border text-sm">
+                        {{ $t('⬇️ Export to Excel') }}
+                    </a>
+                    <!-- Prints the period the table shows: the link carries the
+                         dates that were applied, not the ones in the inputs. -->
+                    <a v-if="printUrl && rows.length" :href="printUrl" target="_blank" class="cvr-btn-secondary px-3 py-1.5 rounded border text-sm">
+                        {{ $t('🖨️ Print') }}
+                    </a>
+                </div>
             </div>
             <p class="text-sm cvr-text-muted mb-6">
                 {{ showAllPartner ? $t('Every ') + customerStatementText.toLowerCase() + $t(' in this currency') : $t('Movements for the selected date range') }}

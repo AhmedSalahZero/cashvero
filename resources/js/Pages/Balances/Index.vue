@@ -39,6 +39,9 @@ const props = defineProps({
        an undeclared prop is simply absent from `props`, and the fetch
        then resolves 'undefined' against the current path. */
     internalSettlementInvoicesUrl: String,
+    /* The print sheet; the open tab's currency and the search box are
+       added when the button is pressed (see printHref). */
+    printUrl: String,
 });
 
 /* ── Tabs — one per currency, same shape as TimeOfDeposits' tabs.
@@ -126,6 +129,15 @@ const isPaginated = computed(() => filteredRows.value.length > pageSize);
 // Number of columns after Net Balance (Statement Report, Internal
 // Settlements, Invoice Report) — used to pad the footer rows so their
 // cells line up with the header.
+/* Print the open tab: every matching row, not only this page of 50. */
+const printHref = computed(() => {
+    if (!props.printUrl || !activeCard.value) return null;
+    const params = new URLSearchParams({ currency: activeCard.value.currency });
+    // As typed: the table filters on the raw text, so the sheet must too.
+    if (search.value) params.set('search', search.value);
+    return `${props.printUrl}?${params.toString()}`;
+});
+
 const trailingColumns = computed(() => (activeCard.value?.currency !== 'main_currency' ? 3 : 2));
 
 /* ── Internal settlements ──────────────────────────────────────────
@@ -369,9 +381,14 @@ function formatAmount(value) {
                     </button>
                 </div>
 
-                <Link v-if="activeCard" :href="activeCard.bulk_statement_url" class="cvr-btn-primary px-3 py-1.5 rounded text-sm whitespace-nowrap">
-                    {{ customersOrSupplierStatementText }} {{ $t('— All in') }} {{ currencyLabel(activeCard.currency) }}
-                </Link>
+                <div class="flex items-center gap-2">
+                    <Link v-if="activeCard" :href="activeCard.bulk_statement_url" class="cvr-btn-primary px-3 py-1.5 rounded text-sm whitespace-nowrap">
+                        {{ customersOrSupplierStatementText }} {{ $t('— All in') }} {{ currencyLabel(activeCard.currency) }}
+                    </Link>
+                    <a v-if="printHref && filteredRows.length" :href="printHref" target="_blank" class="cvr-btn-secondary px-3 py-1.5 rounded border text-sm whitespace-nowrap">
+                        {{ $t('🖨️ Print') }}
+                    </a>
+                </div>
             </div>
 
             <!-- Search -->

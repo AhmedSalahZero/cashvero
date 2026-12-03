@@ -29,6 +29,9 @@ trait PrintsReport
      * @param  array<int, array{label: string, value: mixed}>  $meta
      * @param  array<int, string>  $numericHeadings
      * @param  array<string, mixed>|null  $totals
+     * @param  array<int, array{title: string, headings: array, rows: array, numericHeadings: array, totals?: array|null}>|null  $sections
+     *         several tables on one sheet; when given, the single-table
+     *         arguments above are left empty
      */
     protected function renderReportPrint(
         Company $company,
@@ -38,6 +41,7 @@ trait PrintsReport
         array $meta = [],
         array $numericHeadings = [],
         ?array $totals = null,
+        ?array $sections = null,
     ) {
         return Inertia::render('Statements/Print', [
             'company' => ['id' => $company->id, 'name' => $company->getName()],
@@ -50,8 +54,132 @@ trait PrintsReport
             'rows' => $rows instanceof Collection ? $rows->values()->all() : array_values($rows),
             'numericHeadings' => array_values($numericHeadings),
             'totals' => $totals,
+            'sections' => array_values(array_map(fn (array $section) => [
+                'title' => $section['title'],
+                'headings' => array_values($section['headings']),
+                'rows' => array_values($section['rows']),
+                'numericHeadings' => array_values($section['numericHeadings']),
+                'totals' => $section['totals'] ?? null,
+            ], $sections ?? [])),
             'printedAt' => Carbon::now()->format('Y-m-d H:i'),
         ]);
+    }
+
+    /**
+     * Split a report whose columns are periods into tables of at most
+     * $perTable periods each.
+     *
+     * A weekly cash flow for a year is 52 period columns: on A4 they shrink
+     * past reading. Each table repeats the leading columns (#, Item) so a
+     * page still says what each line is, and the trailing columns (Total)
+     * print once, on the last table. Every row keeps its `_type`.
+     *
+     * @param  array<int, string>  $leading
+     * @param  array<int, string>  $periods
+     * @param  array<int, string>  $trailing
+     * @param  array<int, array<string, mixed>>  $rows  keyed by heading
+     * @param  array<string, mixed>|null  $totals  keyed by heading
+     * @return array<int, array{title: string, headings: array, rows: array, numericHeadings: array, totals: array|null}>
+     */
+    protected function chunkPeriodColumns(
+        array $leading,
+        array $periods,
+        array $trailing,
+        array $rows,
+        ?array $totals = null,
+        int $perTable = 12,
+    ): array {
+        $groups = $periods === [] ? [[]] : array_chunk(array_values($periods), $perTable);
+        $last = count($groups) - 1;
+        $sections = [];
+
+        foreach ($groups as $index => $group) {
+            $headings = array_merge($leading, $group, $index === $last ? $trailing : []);
+            $pick = function (array $row) use ($headings): array {
+                $picked = [];
+                foreach ($headings as $heading) {
+                    $picked[$heading] = $row[$heading] ?? null;
+                }
+                if (isset($row['_type'])) {
+                    $picked['_type'] = $row['_type'];
+                }
+
+                return $picked;
+            };
+
+            $sections[] = [
+                'title' => count($groups) > 1 && $group !== []
+                    ? reset($group).' → '.end($group)
+                    : '',
+                'headings' => $headings,
+                'rows' => array_map($pick, $rows),
+                'numericHeadings' => array_merge($group, $index === $last ? $trailing : []),
+                'totals' => $totals === null ? null : $pick($totals),
+            ];
+        }
+
+        return $sections;
+    }
+
+    /**
+     * The sheet of a cash flow matrix: one line per row the export builds
+     * ({label, type, values, total}), the periods split into tables of
+     * twelve. A row with fewer values than periods reads 0 for the rest,
+     * a section title row prints no amounts, and only the report's own
+     * lines are numbered.
+     *
+     * @param  array<int, string>  $periodLabels
+     * @param  array<int, mixed>  $rows
+     */
+    protected function matrixPrintSections(array $periodLabels, array $rows): array
+    {
+        $periods = $this->uniqueHeadings($periodLabels);
+        $item = __('Item');
+        $total = __('Total');
+        $counter = 0;
+        $printed = [];
+
+        foreach ($rows as $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+            $type = is_string($row['type'] ?? null) ? $row['type'] : 'row';
+            $isSection = $type === 'section';
+            $values = array_values((array) ($row['values'] ?? []));
+
+            $line = [
+                '#' => in_array($type, ['sub', 'section'], true) ? '' : ++$counter,
+                $item => is_scalar($row['label'] ?? null) ? (string) $row['label'] : '',
+            ];
+            foreach ($periods as $index => $period) {
+                $line[$period] = $isSection ? '' : (is_numeric($values[$index] ?? null) ? (float) $values[$index] : 0.0);
+            }
+            $line[$total] = $isSection ? '' : (is_numeric($row['total'] ?? null) ? (float) $row['total'] : 0.0);
+            if (in_array($type, ['section', 'sub', 'total', 'net'], true)) {
+                $line['_type'] = $type;
+            }
+            $printed[] = $line;
+        }
+
+        return $this->chunkPeriodColumns(['#', $item], $periods, [$total], $printed);
+    }
+
+    /**
+     * Two periods can carry the same label (the Cash Flow export sends
+     * "Week 1" for week 1 of two years). Each one keeps its own column.
+     *
+     * @param  array<int, string>  $labels
+     * @return array<int, string>
+     */
+    protected function uniqueHeadings(array $labels): array
+    {
+        $seen = [];
+
+        return array_map(function (string $label) use (&$seen) {
+            $seen[$label] = ($seen[$label] ?? 0) + 1;
+
+            return $seen[$label] === 1 ? $label : $label.' ('.$seen[$label].')';
+        }, array_values($labels));
     }
 
     /**

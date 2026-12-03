@@ -465,6 +465,94 @@ class LeasingPaymentTest extends TestCase
         $this->assertEquals(self::LIMIT - 350000.0, $props['ledger'][0]['room']);
     }
 
+    /* ── printing the statement ─────────────────────────────────────── */
+
+    public function test_the_printed_statement_carries_the_ledger_and_the_figures_above_it(): void
+    {
+        $this->postPayment(350000.0)->assertSessionHasNoErrors();
+
+        $props = $this->inertiaProps($this->actingAs($this->actor)->get(
+            $this->url('leasing-contract-statement/print').'?'.http_build_query([
+                'leasing_contract_id' => $this->contract->id,
+            ])
+        )->assertOk());
+
+        $this->assertSame(
+            ['#', 'Date', 'Limit', 'Beginning Balance', 'Debit', 'Credit', 'End Balance', 'Room', 'Interest Paid', 'Comment'],
+            $props['headings']
+        );
+        $this->assertCount(1, $props['rows']);
+        $this->assertEquals(350000.0, $props['rows'][0]['Credit']);
+        $this->assertEquals(self::LIMIT - 350000.0, $props['rows'][0]['Room']);
+        $this->assertStringStartsWith(__('Supplier paid by the leasing company out of this contract'), $props['rows'][0]['Comment']);
+
+        $meta = collect($props['meta'])->pluck('value', 'label');
+        $this->assertSame($this->contract->getName(), $meta[__('Contract')]);
+        $this->assertSame($this->leasingCompany->getName(), $meta[__('Leasing Company')]);
+        $this->assertSame(number_format(350000, 2), $meta[__('Drawn (Credit)')]);
+        $this->assertSame(number_format(self::LIMIT - 350000, 2).' '.__('of').' '.number_format(self::LIMIT, 2), $meta[__('Available Room')]);
+        $this->assertArrayNotHasKey(__('Period'), $meta->all(), 'The contract list prints the whole life of the contract.');
+    }
+
+    public function test_the_printed_statement_keeps_the_period_of_the_screen(): void
+    {
+        $this->postPayment(100000.0, now()->subMonth()->format('Y-m-d'))->assertSessionHasNoErrors();
+        $this->postPayment(50000.0, now()->format('Y-m-d'))->assertSessionHasNoErrors();
+
+        $start = now()->subDays(3)->format('Y-m-d');
+        $end = now()->format('Y-m-d');
+        $screen = $this->statementFor($start, $end);
+
+        parse_str((string) parse_url($screen['printUrl'], PHP_URL_QUERY), $query);
+        $this->assertSame(['leasing_contract_id' => (string) $this->contract->id, 'start_date' => $start, 'end_date' => $end], $query);
+
+        $props = $this->inertiaProps($this->actingAs($this->actor)->get(
+            $this->url('leasing-contract-statement/print').'?'.http_build_query($query)
+        )->assertOk());
+
+        // The paper carries the screen's own numbers for that period.
+        $this->assertCount(1, $screen['ledger']);
+        $this->assertCount(1, $props['rows']);
+        $this->assertEquals(50000.0, $props['rows'][0]['Credit']);
+        $this->assertEquals($screen['ledger'][0]['beginning_balance'], $props['rows'][0]['Beginning Balance']);
+        $this->assertEquals($screen['ledger'][0]['end_balance'], $props['rows'][0]['End Balance']);
+        $this->assertNotEquals(0.0, $screen['kpis']['beginningBalance'], 'The earlier payment opens the period.');
+        $this->assertSame(
+            number_format($screen['kpis']['beginningBalance'], 2),
+            collect($props['meta'])->pluck('value', 'label')[__('Beginning Balance')]
+        );
+    }
+
+    public function test_the_contract_list_statement_hands_over_a_print_link_for_the_whole_contract(): void
+    {
+        $props = $this->inertiaProps($this->actingAs($this->actor)->get($this->url(
+            'leasing-companies/'.$this->leasingCompany->id.'/contracts/'.$this->contract->id.'/statement'
+        ))->assertOk());
+
+        parse_str((string) parse_url($props['printUrl'], PHP_URL_QUERY), $query);
+        $this->assertSame(['leasing_contract_id' => (string) $this->contract->id], $query);
+    }
+
+    public function test_a_contract_of_another_company_cannot_be_printed(): void
+    {
+        $foreign = LeasingContractFactory::new()->of(
+            LeasingCompanyFactory::new()->forCompany($this->makeCompany())->create()
+        )->create(['limit' => 1000]);
+
+        $this->actingAs($this->actor)->get(
+            $this->url('leasing-contract-statement/print').'?leasing_contract_id='.$foreign->id
+        )->assertNotFound();
+    }
+
+    public function test_either_statement_permission_lets_the_statement_be_printed(): void
+    {
+        $url = $this->url('leasing-contract-statement/print').'?leasing_contract_id='.$this->contract->id;
+
+        $this->actingAs($this->makeUser(['leasing_contract.view'], $this->company))->get($url)->assertOk();
+        $this->actingAs($this->makeUser(['report_leasing_contract_statement.view'], $this->company))->get($url)->assertOk();
+        $this->actingAs($this->makeUser(['money_payment.view'], $this->company))->get($url)->assertForbidden();
+    }
+
     /* ── the statement from the Statements sidebar ─────────────────── */
 
     public function test_the_sidebar_offers_the_leasing_contract_statement(): void
