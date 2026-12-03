@@ -30,6 +30,9 @@ class BanksStep implements DemoStep
         'aaib' => ['Arab African International Bank (AAIB)', 'Garden City Branch', [['EGP', 6300000, 4.25], ['EURO', 90000, 0.25]]],
     ];
 
+    /** How a facility of each bank is named ("CIB Guarantees Line"). */
+    public const SHORT_NAMES = ['nbe' => 'NBE', 'misr' => 'Banque Misr', 'cib' => 'CIB', 'hsbc' => 'HSBC', 'aaib' => 'AAIB'];
+
     public const LEASING_COMPANIES = ['Nile Capital Leasing', 'Horizon Lease Finance'];
 
     public const FACTORING_COMPANIES = ['Delta Factoring Co.', 'Pyramid Receivables Finance'];

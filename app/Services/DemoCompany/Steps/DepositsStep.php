@@ -12,7 +12,11 @@ use Carbon\CarbonImmutable;
  * interest, matured (deposited back), broken early, renewed (TD), and running ones kept as
  * collateral for the fully secured overdraft and the LGs against TD / CD.
  *
- * Saved in context: deposits.td.collateral / deposits.cd.collateral => ['fi' => id, 'id' => id, 'number' => account number]
+ * Every other bank also keeps a running TD (the collateral of its own fully secured overdraft) and a
+ * running CD, so each bank's deposit pages list something on their Running tab.
+ *
+ * Saved in context: deposits.td.collateral / deposits.cd.collateral => ['fi' => id, 'id' => id, 'number' => account number],
+ * deposits.td.backing.{bank} => the same, for the fully secured overdraft of each other bank
  */
 class DepositsStep implements DemoStep
 {
@@ -48,6 +52,30 @@ class DepositsStep implements DemoStep
         $this->deposit($context, 'cd', 'misr', 'EGP', 1000000, 19.5, $open->addDays(12), $this->pastEnd($context, 4), 'matured');
         $this->deposit($context, 'cd', 'cib', 'EGP', 2500000, 19.0, $open->addDays(20), $open->addYears(3), 'broken');
         $this->deposit($context, 'cd', 'hsbc', 'USD', 150000, 5.0, $open->addDays(25), $open->addYears(1)->addMonths(6), 'running', monthlyInterest: true);
+
+        $this->fillTheOtherBanks($context);
+    }
+
+    /**
+     * A running EGP TD at every bank but NBE (whose TD already backs its overdraft) for that bank's
+     * fully secured overdraft, and a running CD at any bank that has no running one yet.
+     */
+    private function fillTheOtherBanks(DemoContext $context): void
+    {
+        $open = $context->openingDate;
+        foreach (array_keys(BanksStep::BANKS) as $index => $bank) {
+            if ($bank !== 'nbe') {
+                $td = $this->deposit($context, 'td', $bank, 'EGP', 750000, 18.0, $open->addDays(20 + $index), $open->addYears(3), 'running');
+                $context->put("deposits.td.backing.{$bank}", $td);
+            }
+
+            // The CD page opens on its Running tab: a bank whose only CD matured or was broken gets a running one.
+            $hasRunningCd = CertificatesOfDeposit::query()->where('company_id', $context->company->id)->where('financial_institution_id', $context->get("banks.{$bank}"))
+                ->where('status', CertificatesOfDeposit::RUNNING)->exists();
+            if (! $hasRunningCd) {
+                $this->deposit($context, 'cd', $bank, 'EGP', 500000, 19.0, $open->addDays(30 + $index), $open->addYears(2), 'running');
+            }
+        }
     }
 
     /** An end date already passed, $daysAgo days before today, and at least one month after opening. */

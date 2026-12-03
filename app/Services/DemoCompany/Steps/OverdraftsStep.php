@@ -20,6 +20,9 @@ use Carbon\CarbonImmutable;
  * rows of the new term (only saving the line does), so a line renewed in the past would show no
  * interest after its first term ended.
  *
+ * Every bank that still has no overdraft of a kind then gets a plain EGP line of that kind: no
+ * opening outstanding and no renewal, its current term running a year from today.
+ *
  * Saved in context: overdrafts.{kind} => ['fi' => id, 'id' => id, 'number' => account number, 'currency' => ...]
  */
 class OverdraftsStep implements DemoStep
@@ -75,6 +78,42 @@ class OverdraftsStep implements DemoStep
         $this->overdraft($context, 'assignment', 'cib', 'EGP', 10000000, 0, $open->subMonths(3), $this->renewedAhead($context, 8), renew: true, extra: [
             'max_lending_limit_per_contract' => 4000000,
         ]);
+
+        $this->fillTheOtherBanks($context);
+    }
+
+    private function fillTheOtherBanks(DemoContext $context): void
+    {
+        foreach (array_keys(BanksStep::BANKS) as $index => $bank) {
+            foreach (self::KINDS as $kind => [, , , , $model]) {
+                if ($model::query()->where('company_id', $context->company->id)->where('financial_institution_id', $context->get("banks.{$bank}"))->exists()) {
+                    continue;
+                }
+
+                $limit = 5000000;
+                $extra = match ($kind) {
+                    'fully_secured' => $this->backedBy($context->get("deposits.td.backing.{$bank}")),
+                    'commercial_paper' => ['max_lending_limit_per_customer' => 1500000, 'infos' => [['for_commercial_papers_due_within_days' => 90, 'lending_rate' => 80]]],
+                    'assignment' => ['max_lending_limit_per_contract' => 2000000],
+                    default => [],
+                };
+                $start = $context->openingDate->addDays(15 + $index);
+                $this->overdraft($context, "{$kind}_{$bank}", $bank, 'EGP', $extra['limit'] ?? $limit, 0, $start, $context->today->addMonthsNoOverflow(12), extra: array_diff_key($extra, ['limit' => 0]), kind: $kind);
+            }
+        }
+    }
+
+    /** A fully secured line lends 90% of its TD. */
+    private function backedBy(array $td): array
+    {
+        return [
+            'limit' => $td['amount'] * 0.9,
+            'cd_or_td_account_type_id' => AccountType::query()->where('slug', AccountType::TIME_OF_DEPOSIT)->value('id'),
+            'cd_or_td_id' => $td['id'],
+            'cd_or_td_amount' => $td['amount'],
+            'cd_or_td_interest' => 0,
+            'cd_or_td_lending_percentage' => 90,
+        ];
     }
 
     /**
