@@ -294,70 +294,19 @@ public function overdraftAgainstCommercialPaperBankLimits()
 	 * already had the calculation logic for `interest_type =
 	 * 'end_of_month'` rows, nothing ever actually created those rows.
 	 * See FullySecuredOverdraft's copy of this method for the full
-	 * explanation; this is the same verbatim mechanism.
+	 * explanation; the mechanism is shared through ContractMonthEndInterestRows.
 	 */
 	public function handleEndOfMonthInterestForContractStatements(string $contractStartDate , string $contractEndDate , int $companyId)
 	{
-		$foreignKeyColumnName = self::generateForeignKeyFormModelName();
-		$fullBankStatement = self::getBankStatementTableClassName();
-
-		$contractStartDateAsCarbon = \Carbon\Carbon::make($contractStartDate);
-
-		$isLastDayOfMonth = $contractStartDateAsCarbon->isSameDay($contractStartDateAsCarbon->endOfMonth());
-
-		$contractEndDateAsCarbon= \Carbon\Carbon::make($contractEndDate);
-
-		$dates = generateDatesBetweenTwoDatesWithoutOverflow($contractStartDateAsCarbon,$contractEndDateAsCarbon) ;
-		$countDates = count($dates);
-		$interestText = 'interest';
-		$interestTypeText = 'end_of_month';
-		$fullBankStatement::where('company_id',$companyId)->where('type',$interestText)->where($foreignKeyColumnName,$this->id)->where('interest_type',$interestTypeText)->where('date','>',$contractEndDate)->delete();
-		/**
-		 * ⚠️ REAL BUG FIXED HERE: النص التاني من نفس القاعدة كان ناقص.
-		 * * السطر اللي فوق بيشيل الشهور اللي بقت بعد نهاية التعاقد ، لكن
-		 * * لما تاريخ البداية يتأخر لقدام (يناير ← اغسطس مثلا) الشهور اللي
-		 * * بقت قبل البداية كانت بتفضل قاعدة في كشف الحساب للابد
-		 *
-		 * * بنشيل الفاضي بس — اي صف اتملي بفايدة فعلية بيفضل ، لان ده فلوس
-		 * * حقيقية اتحسبت مش placeholder
-		 *
-		 * * الحذف جماعي زي السطر اللي فوق : الصفوف دي كلها debit/credit = 0
-		 * * فمفيش رصيد بيتغير و مفيش داعي لسلسلة اعادة الحساب
-		 *
-		 * @see \App\Support\BankStatements\GeneratedMonthEndInterestRows
-		 */
-		$staleBeforeStart = $fullBankStatement::where('company_id',$companyId)
-			->where('type',$interestText)
-			->where($foreignKeyColumnName,$this->id)
-			->where('date','<',$contractStartDate);
-		\App\Support\BankStatements\GeneratedMonthEndInterestRows::onlyUntouchedIn(
-			$staleBeforeStart,
-			(new $fullBankStatement)->getTable()
-		)->delete();
-		foreach($dates as $index => $dateAsString){
-			if($index == 0 && $isLastDayOfMonth){
-				continue;
-			}
-			$isLastLoop = $index == $countDates -1;
-			$currentEndOfMonthDate = $isLastLoop ? \Carbon\Carbon::make($contractEndDate)->format('Y-m-d') : \Carbon\Carbon::make($dateAsString)->endOfMonth()->format('Y-m-d');
-			$isExist = $fullBankStatement::where('company_id',$companyId)->where($foreignKeyColumnName,$this->id)->where('type',$interestText)->where('interest_type',$interestTypeText)->where('date',$currentEndOfMonthDate)->first();
-			if(!$isExist){
-				$data = [
-				'company_id'=>$companyId,
-				$foreignKeyColumnName=>$this->id ,
-				'priority'=>1 ,
-				'type'=>$interestText,
-				'date'=>$currentEndOfMonthDate,
-				'limit'=>$this->limit ,
-				'credit'=>0 ,
-				'interest_type'=>'end_of_month',
-				'comment_en'=>__('End Of Month Interest'),
-				'comment_ar'=>__('End Of Month Interest'),
-				] ;
-				 $fullBankStatement::create($data);
-			}
-
-		}
+		// One row per month of the contract: see ContractMonthEndInterestRows.
+		\App\Support\BankStatements\ContractMonthEndInterestRows::sync(
+			$this,
+			self::getBankStatementTableClassName(),
+			self::generateForeignKeyFormModelName(),
+			$contractStartDate,
+			$contractEndDate,
+			$companyId
+		);
 	}
 
 	public static function getLimitTableClassName():string
@@ -516,6 +465,9 @@ public function overdraftAgainstCommercialPaperBankLimits()
 			'contract_end_date' => $termsRow->contract_end_date,
 		]);
 
+		// The contract end moved: bring the month-end interest rows in line with it.
+		$this->handleEndOfMonthInterestForContractStatements($this->contract_start_date, $this->contract_end_date, $this->company_id);
+
 		$this->updateBankStatementsFromDate($effectiveDate);
 
 		return $termsRow;
@@ -558,6 +510,9 @@ public function overdraftAgainstCommercialPaperBankLimits()
 			'to_be_setteled_max_within_days' => $newLatest->to_be_setteled_max_within_days,
 			'contract_end_date' => $newLatest->contract_end_date,
 		]);
+
+		// The contract end moved: bring the month-end interest rows in line with it.
+		$this->handleEndOfMonthInterestForContractStatements($this->contract_start_date, $this->contract_end_date, $this->company_id);
 
 		$this->updateBankStatementsFromDate($newLatest->effective_date);
 	}

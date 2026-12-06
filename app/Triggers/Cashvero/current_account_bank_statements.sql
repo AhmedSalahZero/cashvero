@@ -6,7 +6,7 @@ begin
 	declare _previous_date date default null ;
 		declare _count_all_rows integer default 0 ; 
 	declare _min_interest_balance decimal(14,2) default 0 ;
-	declare _current_interest_rate decimal(5,2) default 0 ;
+	declare _current_interest_rate decimal(12,10) default 0 ; -- مش (5,2): بعد القسمة على 100 كان 22.50% بيتقرب لـ 0.23
 	declare _interest_rate decimal(5,2) default 0 ;
 	declare _min_interest_rate decimal(5,2) default 0 ; 
 						
@@ -26,7 +26,9 @@ begin
 	
 	
 					set @dayCounts = 0 ;
-					set @interestAmount = 0 ; 
+					-- decimal مش 0: MySQL بيثبت نوع المتغير من اول مرة الـ trigger يشتغل في الـ connection ، ولو بدأ رقم صحيح
+					-- الفايدة في باقي الصفوف كانت بتتقرب لاقرب جنيه
+					set @interestAmount = cast(0 as decimal(30,10)) ;
 					
 						-- هنبدا نحسب الفوائد اللي عليه 
 						
@@ -42,7 +44,8 @@ begin
 					set @dailyInterestRate = _current_interest_rate/365 ;
 					if _previous_date then 
 					set @dayCounts = DATEDIFF(new.date,_previous_date) ;
-					set @interestAmount = if(_min_interest_balance <=  new.beginning_balance , _last_end_balance * @dailyInterestRate * @dayCounts , 0)  ;
+					-- السعر في الايام وبعدين القسمة في الآخر: المعدل اليومي متقرب لـ 9 ارقام كان بيعمل فرق قروش في الشهر
+					set @interestAmount = if(_min_interest_balance <=  new.beginning_balance , _last_end_balance * _current_interest_rate * @dayCounts / 365 , 0)  ;
 					end if ; 
 					set new.interest_rate_annually = _current_interest_rate ;
 					set new.interest_rate_daily = @dailyInterestRate ;
@@ -70,7 +73,7 @@ begin
 		declare _last_end_balance decimal(14,2) default 0 ;
 		declare _previous_date date default null ;
 		declare _count_all_rows integer default 0 ; 
-		declare _current_interest_rate decimal(5,2) default 0 ;
+		declare _current_interest_rate decimal(12,10) default 0 ; -- مش (5,2): بعد القسمة على 100 كان 22.50% بيتقرب لـ 0.23
 	    declare _interest_rate decimal(5,2) default 0 ;
 	    declare _min_interest_rate decimal(5,2) default 0 ; 
 	    declare _total_month_interest_amount decimal(14,2) default 0 ;
@@ -91,7 +94,9 @@ begin
 		-- هنبدا نحسب الفوائد اللي عليه 
 						
 							set @dayCounts = 0 ;
-					set @interestAmount = 0 ; 
+					-- decimal مش 0: MySQL بيثبت نوع المتغير من اول مرة الـ trigger يشتغل في الـ connection ، ولو بدأ رقم صحيح
+					-- الفايدة في باقي الصفوف كانت بتتقرب لاقرب جنيه
+					set @interestAmount = cast(0 as decimal(30,10)) ;
 
 					select min_balance , interest_rate into _min_interest_balance, _interest_rate from account_interests where financial_institution_account_id = new.financial_institution_account_id and start_date <= new.date order by start_date desc , id desc limit 1 ;
 	
@@ -106,7 +111,8 @@ begin
 					set @dailyInterestRate = _current_interest_rate/365 ;
 					if _previous_date then 
 					set @dayCounts = DATEDIFF(new.date,_previous_date) ;
-					set @interestAmount = if(_min_interest_balance <=  new.beginning_balance , _last_end_balance * @dailyInterestRate * @dayCounts , 0)  ;
+					-- السعر في الايام وبعدين القسمة في الآخر: المعدل اليومي متقرب لـ 9 ارقام كان بيعمل فرق قروش في الشهر
+					set @interestAmount = if(_min_interest_balance <=  new.beginning_balance , _last_end_balance * _current_interest_rate * @dayCounts / 365 , 0)  ;
 					-- set @interestAmount = if(_last_end_balance < 0 , _last_end_balance * @dailyInterestRate * @dayCounts , 0)  ;
 					end if ; 
 					set new.interest_rate_annually = _current_interest_rate ;
@@ -169,12 +175,7 @@ end //
 				
 			 delimiter ; 
 drop trigger if exists refresh_calculation_before_delete_current_acc_bank_stat ;
-  delimiter //  
-  
-create  trigger refresh_calculation_before_delete_current_acc_bank_stat before delete on `current_account_bank_statements` for each row 
-begin 
-	delete from `temp_deleted_statements` where company_id = old.company_id and table_name = 'current_account_bank_statements';
-	insert into `temp_deleted_statements` (company_id,table_name,deleted_id) values (old.company_id,'current_account_bank_statements',old.id);
-end //
+-- refresh_calculation_before_delete_current_acc_bank_stat اتشال (2026-12-06): كان بيسجل id الصف المحذوف في temp_deleted_statements
+-- عشان اول صف يتعمل بعده ياخده ، ودا كان بيلخبط ترتيب اليوم ويوقع الحفظ لما شركتين يسجلوا نفس الـ id
  delimiter ; 
  

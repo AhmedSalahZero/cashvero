@@ -1785,6 +1785,7 @@
     "Edit Commission Fees": "تعديل مصاريف العمولة",
     "Edit Down Payment": "تعديل الدفعة المقدمة",
     "Edit End-of-Month Interest": "تعديل فائدة آخر الشهر",
+    "The interest date must stay within :month.": "يجب أن يكون تاريخ الفائدة داخل شهر :month.",
     "Edit Exchange Rate": "تعديل سعر الصرف",
     "Edit Expense": "تعديل المصروف",
     "Edit Expense Category": "تعديل فئة المصروف",

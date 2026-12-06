@@ -109,21 +109,6 @@ class LeasingContractBankStatement extends Model
             $model->created_at = now();
             $date = $model->date;
 
-            // Reuse the id the delete trigger parked in temp_deleted_statements
-            // so a delete-then-recreate keeps its place in the ordering — same
-            // pattern as every other statement model here.
-            $row = DB::table('temp_deleted_statements')
-                ->where('company_id', $model->company_id)
-                ->where('table_name', 'leasing_contract_bank_statements')
-                ->first();
-
-            if ($row) {
-                $model->id = $row->deleted_id;
-                DB::table('temp_deleted_statements')
-                    ->where('company_id', $model->company_id)
-                    ->where('table_name', 'leasing_contract_bank_statements')
-                    ->delete();
-            }
 
             $time = now()->format('H:i:s');
             /**

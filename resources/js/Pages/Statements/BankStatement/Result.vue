@@ -21,10 +21,13 @@
  *   - Letter of Guarantee commission fees rows (isCommissionFees)
  *   - End-of-month interest rows (interestType === 'end_of_month' |
  *     'end_of_month_final')
- * Note: the original Blade modal for interest also posted a
- * `is_end_of_month_final` checkbox value, but
- * BankStatementController@updateBankStatementRow never reads that
- * field — confirmed dead, not reproduced here.
+ * The interest edit always posts `is_end_of_month_final` (the old Blade
+ * modal sent it from a checkbox that was ticked by default). When the
+ * amount changed the row is then kept as typed: without it the statement
+ * trigger works the figure out again on the next save (client report,
+ * 2026-12-06). On an overdraft a date-only move leaves the row as it was,
+ * and the date stays inside the row's month (the server refuses any other).
+ * A current account keeps every pencil figure and its date may move.
  */
 import { computed, ref } from 'vue';
 import { router, Link } from '@inertiajs/vue3';
@@ -119,10 +122,21 @@ const interestTarget = ref(null);
 const interestAmount = ref(0);
 const interestDate = ref('');
 const interestIsCredit = ref(true);
+// First and last day of the row's month, as YYYY-MM-DD, for the date input. Overdrafts only: a
+// current account's row may move to the next month (company 92 books it on the bank's date).
+const interestMonthStart = computed(() => interestTarget.value && !props.isCurrentAccount ? `${interestTarget.value.rawDate.slice(0, 7)}-01` : null);
+const interestMonthEnd = computed(() => {
+    if (!interestTarget.value || props.isCurrentAccount) return null;
+    const [year, month] = interestTarget.value.rawDate.split('-').map(Number);
+    const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    return `${interestTarget.value.rawDate.slice(0, 7)}-${String(lastDay).padStart(2, '0')}`;
+});
 function openInterestModal(row) {
     interestTarget.value = row;
-    interestIsCredit.value = row.credit > 0;
-    interestAmount.value = row.credit > 0 ? row.credit : row.debit;
+    // Overdraft interest is always a credit on the statement. A month the trigger has not
+    // filled yet shows 0, which must not turn the figure into a debit.
+    interestIsCredit.value = props.isCurrentAccount ? row.credit > 0 : true;
+    interestAmount.value = interestIsCredit.value ? row.credit : row.debit;
     interestDate.value = row.rawDate;
 }
 function submitInterest() {
@@ -132,6 +146,7 @@ function submitInterest() {
         credit: interestIsCredit.value ? interestAmount.value : 0,
         debit: interestIsCredit.value ? 0 : interestAmount.value,
         date: interestDate.value,
+        is_end_of_month_final: 1,
     }, { onFinish: () => { interestTarget.value = null; } });
 }
 </script>
@@ -304,7 +319,7 @@ function submitInterest() {
                         </div>
                         <div>
                             <label class="cvr-form-label">{{ $t('Date') }}</label>
-                            <input v-model="interestDate" type="date" class="cvr-input w-full px-3 py-2 rounded" />
+                            <input v-model="interestDate" type="date" :min="interestMonthStart" :max="interestMonthEnd" class="cvr-input w-full px-3 py-2 rounded" />
                         </div>
                     </div>
                     <div class="flex justify-end gap-2 mt-5">

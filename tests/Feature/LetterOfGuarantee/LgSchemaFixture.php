@@ -24,7 +24,6 @@ trait LgSchemaFixture
     private array $lgTables = [
         'record_activities',
         'serial_sequences',
-        'temp_deleted_statements',
         'lg_renewal_date_histories',
         'lg_issuance_advanced_payment_histories',
         'letter_of_guarantee_cash_cover_statements',
@@ -244,14 +243,6 @@ trait LgSchemaFixture
             $table->unsignedInteger('last_number')->default(0);
             $table->timestamps();
             $table->unique(['company_id', 'prefix', 'year']);
-        });
-
-        Schema::create('temp_deleted_statements', function ($table) {
-            $table->bigIncrements('id');
-            $table->unsignedBigInteger('company_id')->default(0);
-            $table->string('table_name')->nullable();
-            $table->unsignedBigInteger('deleted_id')->default(0);
-            $table->timestamps();
         });
     }
 

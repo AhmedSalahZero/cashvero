@@ -115,10 +115,9 @@ class SettlementsStep implements DemoStep
      * The treasurer types the interest the bank actually credited into last month's interest row, as
      * the bank statement screen sends it.
      *
-     * The figure does not stay: the current_account_bank_statements trigger sets the debit of every
-     * 'end_of_month' row back to the month's computed interest on each update, and only an
-     * 'end_of_month_final' row keeps a typed figure; that type needs is_end_of_month_final in the
-     * request, which the current page no longer sends. Reported as an existing issue, not changed here.
+     * The page sends is_end_of_month_final with every interest edit, and the amount changes, so the
+     * row becomes 'end_of_month_final' and keeps the typed figure; an 'end_of_month' row is worked
+     * out again by the current_account_bank_statements trigger on each update.
      */
     private function correctInterest(DemoContext $context): void
     {
@@ -133,6 +132,7 @@ class SettlementsStep implements DemoStep
             'credit' => 0,
             'debit' => round((float) $row->debit * 1.012, 2),
             'date' => $row->date,
+            'is_end_of_month_final' => 1,
         ]);
     }
 }

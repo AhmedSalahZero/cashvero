@@ -95,10 +95,6 @@ end //
 delimiter ;
 
 drop trigger if exists refresh_calculation_before_delete_lcbs ;
-delimiter //
-create trigger refresh_calculation_before_delete_lcbs before delete on `leasing_contract_bank_statements` for each row
-begin
-	delete from `temp_deleted_statements` where company_id = old.company_id and table_name = 'leasing_contract_bank_statements';
-	insert into `temp_deleted_statements` (company_id,table_name,deleted_id) values (old.company_id,'leasing_contract_bank_statements',old.id);
-end //
+-- refresh_calculation_before_delete_lcbs اتشال (2026-12-06): كان بيسجل id الصف المحذوف في temp_deleted_statements
+-- عشان اول صف يتعمل بعده ياخده ، ودا كان بيلخبط ترتيب اليوم ويوقع الحفظ لما شركتين يسجلوا نفس الـ id
 delimiter ;

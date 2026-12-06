@@ -30,11 +30,7 @@ trait IsBankStatement
 				$isEndOfMonthRow =  $this->interest_type=='end_of_month' || $this->interest_type =='end_of_month_final';
 			}
 			if($isEndOfMonthRow){
-				if(Request()->has('is_end_of_month_final')){
-					$updatedData['interest_type']='end_of_month_final';
-				}else{
-					$updatedData['interest_type']='end_of_month';
-				}
+				$updatedData['interest_type'] = \App\Support\BankStatements\GeneratedMonthEndInterestRows::typeAfterEdit($this->interest_type, Request()->has('is_end_of_month_final'), $this->debit, $this->credit, $debit, $credit);
 			}
 			
 			// ⚠️ REAL BUG FIXED HERE (2026-07-24 audit, Stage 4):

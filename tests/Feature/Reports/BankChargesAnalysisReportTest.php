@@ -346,6 +346,33 @@ class BankChargesAnalysisReportTest extends TestCase
         $this->assertEqualsWithDelta(3000.00, $lines->sum('amount'), 0.01);
     }
 
+    /**
+     * A month-end row the treasurer corrected by hand is saved as end_of_month_final and keeps
+     * the typed figure. It is still the month's interest and must stay in the report.
+     */
+    public function test_a_month_end_interest_row_corrected_by_hand_stays_in_the_report(): void
+    {
+        $overdraftId = DB::table('clean_overdrafts')->insertGetId([
+            'company_id' => $this->company->id, 'financial_institution_id' => $this->bankA,
+            'account_number' => 'OD-BCA-2', 'currency' => 'EGP', 'limit' => '1000000',
+            'contract_start_date' => '1999-01-01', 'contract_end_date' => '1999-12-31',
+        ]);
+        DB::table('clean_overdraft_bank_statements')->insert([
+            'clean_overdraft_id' => $overdraftId, 'money_received_id' => 0, 'company_id' => $this->company->id, 'limit' => 1000000, 'debit' => 0,
+            'type' => 'interest', 'priority' => 1, 'interest_type' => 'end_of_month_final',
+            'date' => '1999-01-31', 'full_date' => '1999-01-31 23:59:59', 'credit' => 2750,
+        ]);
+
+        $response = $this->actingAs($this->viewer())->get($this->resultUrl([
+            'facility_types' => [AccountType::CLEAN_OVERDRAFT],
+            'currencies' => ['EGP'],
+        ]))->assertOk();
+
+        $lines = $this->lines($response);
+        $this->assertSame(['OD-BCA-2'], $lines->pluck('facility_label')->unique()->values()->all());
+        $this->assertEqualsWithDelta(2750.00, $lines->sum('amount'), 0.01);
+    }
+
     public function test_a_bank_of_another_company_is_refused(): void
     {
         $foreign = $this->bank($this->makeCompany())->id;

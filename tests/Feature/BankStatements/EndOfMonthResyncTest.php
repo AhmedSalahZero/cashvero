@@ -40,7 +40,6 @@ class EndOfMonthResyncTest extends TestCase
         'record_activities',
         'current_account_bank_statements',
         'financial_institution_accounts',
-        'temp_deleted_statements',
     ];
 
     protected function setUp(): void
@@ -98,14 +97,6 @@ class EndOfMonthResyncTest extends TestCase
             $table->text('description')->nullable();
             $table->longText('field_changes')->nullable();
             $table->timestamp('created_at')->nullable();
-        });
-
-        Schema::create('temp_deleted_statements', function ($table) {
-            $table->bigIncrements('id');
-            $table->unsignedBigInteger('company_id')->default(0);
-            $table->string('table_name')->nullable();
-            $table->unsignedBigInteger('deleted_id')->default(0);
-            $table->timestamps();
         });
     }
 

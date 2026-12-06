@@ -11,6 +11,7 @@ use App\Models\LcSettlementInternalMoneyTransfer;
 use App\Models\LetterOfCreditIssuance;
 use App\Models\LetterOfGuaranteeIssuance;
 use App\Models\LoanScheduleSettlement;
+use App\Support\BankStatements\GeneratedMonthEndInterestRows;
 use App\Support\ShareholderAccounts\ShareholderAccountAccess;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
@@ -243,7 +244,8 @@ class BankChargesAnalysisService
             ->where('s.company_id', $this->companyId)
             ->whereBetween('s.date', [$startDate, $endDate])
             ->where(function (Builder $query) {
-                $query->where(fn (Builder $q) => $q->where('s.type', 'interest')->where('s.interest_type', 'end_of_month'))
+                // A month-end row the treasurer corrected by hand is end_of_month_final.
+                $query->where(fn (Builder $q) => $q->where('s.type', 'interest')->whereIn('s.interest_type', GeneratedMonthEndInterestRows::INTEREST_TYPES))
                     ->orWhere('s.type', 'highest_debit_balance');
             })
             ->where('s.credit', '!=', 0)

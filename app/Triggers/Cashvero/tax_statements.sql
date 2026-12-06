@@ -42,5 +42,3 @@ begin
 	set new.is_credit = if(new.credit > 0 , 1 , 0);
 	
 end //
--- No before_delete → temp_deleted_statements here (unlike other partner statements):
--- TaxStatement::creating() does not reuse deleted row ids.

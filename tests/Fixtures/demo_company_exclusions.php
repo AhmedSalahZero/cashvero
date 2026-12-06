@@ -134,7 +134,6 @@ return [
         'conversations' => 'Messaging between users: the demo has one user only.',
         'odoo_expenses' => 'Written by the Odoo integration only: no Odoo for the demo.',
         'interest_revenue_accounts' => 'Odoo account codes, saved from the Odoo settings screen: no Odoo for the demo.',
-        'temp_deleted_statements' => 'Scratch rows while a statement row is deleted, removed right after (CashInSafeStatement.php:244-248).',
         'tables_fields' => 'Field definitions shared by all companies: company_id is empty in every row.',
     ],
 ];

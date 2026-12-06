@@ -304,6 +304,9 @@ class CleanOverdraft extends Model implements IHaveStatement
 		$blockingTransactionsExist = $this->cleanOverdraftBankStatements()
 			->where('date','>=',$latest->effective_date)
 			->where(function($q){ $q->where('debit','>',0)->orWhere('credit','>',0); })
+			// The generated month-end interest rows are not transactions: deleting the
+			// renewal takes them back. A figure the treasurer typed still counts.
+			->where(function($q){ $q->whereNull('interest_type')->orWhere('interest_type','!=','end_of_month'); })
 			->exists();
 
 		if ($blockingTransactionsExist) {
@@ -322,6 +325,9 @@ class CleanOverdraft extends Model implements IHaveStatement
 			'to_be_setteled_max_within_days' => $newLatest->to_be_setteled_max_within_days,
 			'contract_end_date' => $newLatest->contract_end_date,
 		]);
+
+		// The contract end moved: bring the month-end interest rows in line with it.
+		$this->handleEndOfMonthInterestForContractStatements($this->contract_start_date, $this->contract_end_date, $this->company_id);
 
 		$this->updateBankStatementsFromDate($newLatest->effective_date);
 	}
@@ -492,6 +498,9 @@ class CleanOverdraft extends Model implements IHaveStatement
 			'contract_end_date' => $termsRow->contract_end_date,
 		]);
 
+		// The contract end moved: bring the month-end interest rows in line with it.
+		$this->handleEndOfMonthInterestForContractStatements($this->contract_start_date, $this->contract_end_date, $this->company_id);
+
 		// Force every already-posted statement on/after the renewal date
 		// to recalculate, so anyone looking at the facility today sees
 		// up-to-date room/interest immediately rather than only after the
@@ -585,69 +594,15 @@ class CleanOverdraft extends Model implements IHaveStatement
 	 */
 	public function handleEndOfMonthInterestForContractStatements(string $contractStartDate , string $contractEndDate , int $companyId)
 	{
-		$foreignKeyColumnName = self::generateForeignKeyFormModelName(); // clean_overdraft_id for clean_overdrafts for example
-		$fullBankStatement = self::getBankStatementTableClassName();
-		
-		$contractStartDateAsCarbon = Carbon::make($contractStartDate);
-		
-		$isLastDayOfMonth = $contractStartDateAsCarbon->isSameDay($contractStartDateAsCarbon->endOfMonth());
-		
-		$contractEndDateAsCarbon= Carbon::make($contractEndDate);
-		
-		$dates = generateDatesBetweenTwoDatesWithoutOverflow($contractStartDateAsCarbon,$contractEndDateAsCarbon) ;
-		$countDates = count($dates);
-		$interestText = 'interest';
-		$interestTypeText = 'end_of_month';
-		$fullBankStatement::where('company_id',$companyId)->where('type',$interestText)->where($foreignKeyColumnName,$this->id)->where('interest_type',$interestTypeText)->where('date','>',$contractEndDate)->delete();
-		/**
-		 * ⚠️ REAL BUG FIXED HERE: النص التاني من نفس القاعدة كان ناقص.
-		 * * السطر اللي فوق بيشيل الشهور اللي بقت بعد نهاية التعاقد ، لكن
-		 * * لما تاريخ البداية يتأخر لقدام (يناير ← اغسطس مثلا) الشهور اللي
-		 * * بقت قبل البداية كانت بتفضل قاعدة في كشف الحساب للابد
-		 *
-		 * * بنشيل الفاضي بس — اي صف اتملي بفايدة فعلية بيفضل ، لان ده فلوس
-		 * * حقيقية اتحسبت مش placeholder
-		 *
-		 * * الحذف جماعي زي السطر اللي فوق : الصفوف دي كلها debit/credit = 0
-		 * * فمفيش رصيد بيتغير و مفيش داعي لسلسلة اعادة الحساب
-		 *
-		 * @see \App\Support\BankStatements\GeneratedMonthEndInterestRows
-		 */
-		$staleBeforeStart = $fullBankStatement::where('company_id',$companyId)
-			->where('type',$interestText)
-			->where($foreignKeyColumnName,$this->id)
-			->where('date','<',$contractStartDate);
-		\App\Support\BankStatements\GeneratedMonthEndInterestRows::onlyUntouchedIn(
-			$staleBeforeStart,
-			(new $fullBankStatement)->getTable()
-		)->delete();
-		foreach($dates as $index => $dateAsString){
-			if($index == 0 && $isLastDayOfMonth){
-				continue;
-			}
-			$isLastLoop = $index == $countDates -1;
-			$currentEndOfMonthDate = $isLastLoop ? Carbon::make($contractEndDate)->format('Y-m-d') : Carbon::make($dateAsString)->endOfMonth()->format('Y-m-d');
-			$isExist = $fullBankStatement::where('company_id',$companyId)->where($foreignKeyColumnName,$this->id)->where('type',$interestText)->where('interest_type',$interestTypeText)->where('date',$currentEndOfMonthDate)->first();
-			if(!$isExist){
-				$data = [
-				'company_id'=>$companyId,
-				$foreignKeyColumnName=>$this->id ,
-				'priority'=>1 ,
-				'type'=>$interestText,
-				'date'=>$currentEndOfMonthDate,
-				'limit'=>$this->limit ,
-				'credit'=>0 ,
-				'interest_type'=>'end_of_month',
-				'comment_en'=>__('End Of Month Interest'),
-				'comment_ar'=>__('End Of Month Interest'),
-			] ; 
-			// if($this instanceof FinancialInstitutionAccount){
-			// 	unset($data['priority']);
-			// }
-			 $fullBankStatement::create($data);
-			}
-			
-		}
+		// One row per month of the contract: see ContractMonthEndInterestRows.
+		\App\Support\BankStatements\ContractMonthEndInterestRows::sync(
+			$this,
+			self::getBankStatementTableClassName(),
+			self::generateForeignKeyFormModelName(),
+			$contractStartDate,
+			$contractEndDate,
+			$companyId
+		);
 	}
 	
 	
