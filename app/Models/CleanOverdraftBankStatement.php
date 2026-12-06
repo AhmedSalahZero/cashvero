@@ -97,7 +97,10 @@ class CleanOverdraftBankStatement extends Model
 	public $oldFullDate = null;
 	public static function updateNextRows(self $model):string 
 	{
-		$minDate  = $model->date ;
+		// In the `updated` hook getRawOriginal() still holds the date before the save, so a row
+		// moved to a later month also works out again the month it left.
+		$oldDate = $model->getRawOriginal('date') ?: $model->date;
+		$minDate = min((string) $model->date, (string) $oldDate);
 		DB::table('clean_overdrafts')->where('id',$model->clean_overdraft_id)->update([
 			'oldest_date'=>$minDate,
 		]);
@@ -110,12 +113,7 @@ class CleanOverdraftBankStatement extends Model
 		 * * ودا غلط مفروض التاريخ الاقل ما بين التاريخ الجديد و القديم للعنصر بحيث دايما يبدا يحدث من عنده
 		 */
 		$tableName = (new self)->getTable();
-		 StatementCascade::touchRows(
-			DB::table($tableName)
-		->where('date','>=',$minDate)
-		->where('clean_overdraft_id',$model->clean_overdraft_id),
-			'date asc , priority asc , id asc'
-		);
+		\App\Support\BankStatements\OverdraftStatementCascade::fromDate($tableName, 'clean_overdraft_id', (int) $model->clean_overdraft_id, (string) $minDate);
 	
 		return $minDate;
 
@@ -127,12 +125,6 @@ class CleanOverdraftBankStatement extends Model
 				$date = $model->date ;
 				
 				
-				$row = DB::table('temp_deleted_statements')->where('company_id',$model->company_id)->where('table_name','clean_overdraft_bank_statements')->first();
-				
-				if($row){
-					$model->id = $row->deleted_id;
-					DB::table('temp_deleted_statements')->where('company_id',$model->company_id)->where('table_name','clean_overdraft_bank_statements')->delete();
-				}
 				
 				$time  = now()->format('H:i:s');
 				/**
@@ -169,7 +161,7 @@ class CleanOverdraftBankStatement extends Model
 					}else{
 						DB::table($tableName)
 						->where('date','>=',$minDate)
-						->orderByRaw('date asc , priority asc , id asc')
+						->orderByRaw(\App\Support\BankStatements\OverdraftStatementCascade::ORDER)
 						->where('clean_overdraft_id',$model->clean_overdraft_id)->update([
 							'updated_at'=>now()
 						]);
@@ -198,6 +190,14 @@ class CleanOverdraftBankStatement extends Model
 				$cleanOverdraftBankStatement->credit = 0;
 				$cleanOverdraftBankStatement->save();
 				
+			});
+
+			/**
+			 * * الـ deleting بيحفظ الصف بصفر والشهر بيتحسب وهو لسه موجود ، فبعد ما يتمسح
+			 * * الشهر بيتحسب تاني عشان صف آخر الشهر مايفضلش شايل فايدته
+			 */
+			static::deleted(function(self $model){
+				\App\Support\BankStatements\OverdraftStatementCascade::fromDate((new self)->getTable(), 'clean_overdraft_id', (int) $model->clean_overdraft_id, (string) $model->date);
 			});
 		}
 		

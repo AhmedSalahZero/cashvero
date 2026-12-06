@@ -237,17 +237,6 @@ class LetterOfCreditFacility extends Model
 		$interestText = 'interest';
 		$interestTypeText = 'end_of_month';
 
-		$contractStartDateAsCarbon = Carbon::make($contractStartDate);
-		$contractEndDateAsCarbon = Carbon::make($contractEndDate);
-
-		/**
-		 * * copy() مهمة: endOfMonth() بتعدّل الكائن نفسه
-		 */
-		$isLastDayOfMonth = $contractStartDateAsCarbon->copy()->endOfMonth()->isSameDay($contractStartDateAsCarbon);
-
-		$dates = generateDatesBetweenTwoDatesWithoutOverflow($contractStartDateAsCarbon->copy(),$contractEndDateAsCarbon);
-		$countDates = count($dates);
-
 		$baseQuery = fn() => LcOverdraftBankStatement::where('company_id',$companyId)
 			->where('lc_facility_id',$this->id)
 			->where('source',$source)
@@ -255,20 +244,22 @@ class LetterOfCreditFacility extends Model
 			->where('interest_type',$interestTypeText);
 
 		/**
-		 * * لو التعاقد اتقصّر ، الصفوف اللي بقت بره المدة تتشال
+		 * * لو التعاقد اتقصّر ، الصفوف اللي بقت بره المدة تتشال (الأرصدة بتتحسب تاني تحت في settleOverdraftInterestRows)
 		 */
-		$baseQuery()->where('date','>',$contractEndDateAsCarbon->format('Y-m-d'))->delete();
+		$baseQuery()->where('date','>',Carbon::make($contractEndDate)->format('Y-m-d'))->delete();
 
-		foreach($dates as $index => $dateAsString){
-			if($index == 0 && $isLastDayOfMonth){
-				continue;
-			}
-			$isLastLoop = $index == $countDates - 1 ;
-			$currentEndOfMonthDate = $isLastLoop
-				? $contractEndDateAsCarbon->format('Y-m-d')
-				: Carbon::make($dateAsString)->endOfMonth()->format('Y-m-d');
+		/**
+		 * * صف واحد لكل شهر: الـ trigger بيحط فايدة الشهر كله على صف آخر الشهر ، فشهر فيه صفين
+		 * * بيتحسب مرتين. لو الشهر فيه صف في يوم تاني (زي آخر يوم في عقد اتجدد) بيتنقل للتاريخ الجديد
+		 * * بدل ما يتعمل صف تاني. نفس قواعد الشهور بتاعة الأربع أنواع التانية (ContractMonthEndInterestRows)
+		 */
+		foreach(\App\Support\BankStatements\ContractMonthEndInterestRows::monthTargets($contractStartDate,$contractEndDate) as [$monthStart,$monthEnd,$target]){
+			$existing = $baseQuery()->whereBetween('date',[$monthStart,$monthEnd])->orderBy('date')->orderBy('id')->first();
 
-			if($baseQuery()->where('date',$currentEndOfMonthDate)->exists()){
+			if($existing){
+				if(Carbon::make($existing->date)->format('Y-m-d') !== $target){
+					$existing->handleFullDateAfterDateEdit($target,$existing->debit,$existing->credit);
+				}
 				continue;
 			}
 
@@ -279,7 +270,7 @@ class LetterOfCreditFacility extends Model
 				'source'=>$source,
 				'priority'=>1,
 				'type'=>$interestText,
-				'date'=>$currentEndOfMonthDate,
+				'date'=>$target,
 				'limit'=>$this->getLimit(),
 				'debit'=>0,
 				'credit'=>0,
@@ -308,7 +299,7 @@ class LetterOfCreditFacility extends Model
 			->where('source',$source);
 
 		foreach([1,2] as $pass){
-			\App\Support\StatementCascade::touchRows($baseQuery(),'date asc , priority asc , id asc');
+			\App\Support\StatementCascade::touchRows($baseQuery(),\App\Support\BankStatements\OverdraftStatementCascade::ORDER);
 		}
 	}
 
@@ -510,6 +501,9 @@ class LetterOfCreditFacility extends Model
 			'contract_end_date' => $termsRow->contract_end_date,
 		]);
 
+		// The contract end moved: the renewed months need their month-end interest rows.
+		$this->handleEndOfMonthInterestForOverdraft($this->contract_start_date, $this->contract_end_date, $this->company_id);
+
 		return $termsRow;
 	}
 
@@ -553,6 +547,9 @@ class LetterOfCreditFacility extends Model
 			'admin_fees_rate' => $newLatest->admin_fees_rate,
 			'contract_end_date' => $newLatest->contract_end_date,
 		]);
+
+		// The contract end moved back: take the renewed months' interest rows away again.
+		$this->handleEndOfMonthInterestForOverdraft($this->contract_start_date, $this->contract_end_date, $this->company_id);
 	}
 
 }

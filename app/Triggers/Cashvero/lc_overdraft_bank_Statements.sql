@@ -4,7 +4,7 @@
 				begin 
 					declare _last_end_balance decimal(14,2) default 0 ;
 					declare _previous_date date default null ;
-						declare _current_interest_rate decimal(5,2) default 0 ;
+						declare _current_interest_rate decimal(12,10) default 0 ; -- مش (5,2): بعد القسمة على 100 كان 22.50% بيتقرب لـ 0.23
 						declare _interest_rate decimal(5,2) default 0 ;
 						declare _count_all_rows integer default 0 ; 
 						declare _last_delete_id integer default 0 ; 
@@ -20,7 +20,9 @@
 					set new.is_debit = if(new.debit > 0 , 1 , 0);
 					set new.is_credit = if(new.debit > 0 , 0 , 1);
 					set @dayCounts = 0 ;
-					set @interestAmount = 0 ; 
+					-- decimal مش 0: MySQL بيثبت نوع المتغير من اول مرة الـ trigger يشتغل في الـ connection ، ولو بدأ رقم صحيح
+					-- الفايدة في باقي الصفوف كانت بتتقرب لاقرب جنيه (3,166.80 بتتخزن 3,167)
+					set @interestAmount = cast(0 as decimal(30,10)) ;
 					
 						-- هنبدا نحسب الفوائد اللي عليه 
 					select  interest_rate into  _interest_rate from letter_of_credit_facilities where id = new.lc_facility_id ;
@@ -34,10 +36,11 @@
 					-- * -1 عشان الفايدة تطلع موجبة: الرصيد سالب (مديونية) وضربه في
 					-- سعر موجب بيدي رقم سالب ، والـ credit السالب كان بيقلل المديونية
 					-- بدل ما يزودها. نفس الاتجاه اللي في update trigger بتاع clean overdraft
-					set @dailyInterestRate = _current_interest_rate/365*-1 ;
+					set @dailyInterestRate = _current_interest_rate/360*-1 ; -- 360 يوم زي كل انواع الاوفردرافت (قرار 2026-12-06)
 					if _previous_date then 
 					set @dayCounts = DATEDIFF(new.date,_previous_date) ;
-					set @interestAmount = if(_last_end_balance < 0 , _last_end_balance * @dailyInterestRate * @dayCounts , 0)  ;
+					-- السعر في الايام وبعدين القسمة في الآخر: المعدل اليومي متقرب لـ 9 ارقام كان بيعمل فرق قروش في الشهر
+					set @interestAmount = if(_last_end_balance < 0 , _last_end_balance * _current_interest_rate * @dayCounts / 360 * -1 , 0)  ;
 					end if ; 
 					set new.interest_rate_annually = _current_interest_rate ;
 					set new.interest_rate_daily = @dailyInterestRate ;
@@ -87,7 +90,7 @@
 						declare _start_update_from_date date default '2000-01-01' ;
 						declare _previous_date date default null ;
 						declare _last_bank_statement_date_to_start_settlement_from datetime default null ;
-						declare _current_interest_rate decimal(5,2) default 0 ;
+						declare _current_interest_rate decimal(12,10) default 0 ; -- مش (5,2): بعد القسمة على 100 كان 22.50% بيتقرب لـ 0.23
 						declare _interest_rate decimal(5,2) default 0 ;
 						declare _count_all_rows integer default 0 ; 
 						declare _current_bank_statement_id integer default 0 ; 
@@ -124,7 +127,9 @@
 					set new.is_credit = if(new.debit > 0 , 0 , 1);
 					set new.room = new.limit +  new.end_balance ;
 					set @dayCounts = 0 ;
-					set @interestAmount = 0 ; 
+					-- decimal مش 0: MySQL بيثبت نوع المتغير من اول مرة الـ trigger يشتغل في الـ connection ، ولو بدأ رقم صحيح
+					-- الفايدة في باقي الصفوف كانت بتتقرب لاقرب جنيه (3,166.80 بتتخزن 3,167)
+					set @interestAmount = cast(0 as decimal(30,10)) ;
 						-- هنبدا نحسب الفوائد اللي عليه 
 					select  interest_rate into  _interest_rate from letter_of_credit_facilities where id = new.lc_facility_id ;
 					set _interest_rate = ifnull(_interest_rate,0);
@@ -136,10 +141,11 @@
 					-- * -1 عشان الفايدة تطلع موجبة: الرصيد سالب (مديونية) وضربه في
 					-- سعر موجب بيدي رقم سالب ، والـ credit السالب كان بيقلل المديونية
 					-- بدل ما يزودها. نفس الاتجاه اللي في update trigger بتاع clean overdraft
-					set @dailyInterestRate = _current_interest_rate/365*-1 ;
+					set @dailyInterestRate = _current_interest_rate/360*-1 ; -- 360 يوم زي كل انواع الاوفردرافت (قرار 2026-12-06)
 					if _previous_date then 
 					set @dayCounts = DATEDIFF(new.date,_previous_date) ;
-					set @interestAmount = if(_last_end_balance < 0 , _last_end_balance * @dailyInterestRate * @dayCounts , 0)  ;
+					-- السعر في الايام وبعدين القسمة في الآخر: المعدل اليومي متقرب لـ 9 ارقام كان بيعمل فرق قروش في الشهر
+					set @interestAmount = if(_last_end_balance < 0 , _last_end_balance * _current_interest_rate * @dayCounts / 360 * -1 , 0)  ;
 					end if ; 
 					set new.interest_rate_annually = _current_interest_rate ;
 					set new.interest_rate_daily = @dailyInterestRate ;
@@ -209,8 +215,11 @@
 								end if;
 								
 					end if ;
-					
-					
+
+					-- الـ credit بتاع صف آخر الشهر بيتحط فوق بعد ما الرصيد اتحسب ، فالرصيد بيتحسب تاني هنا
+					-- عشان يشمل فايدة الصف نفسه (من غيرها كان كل حفظ بيسيب الرصيد بالـ credit القديم)
+					set new.end_balance = new.beginning_balance + new.debit - new.credit ;
+					set new.room = new.limit +  new.end_balance ;
 				end //
 
 				delimiter ;
@@ -337,12 +346,7 @@
 				-- END$$
 				
 drop trigger if exists refresh_calculation_before_delete_lc_over_statements ;
-  delimiter //  
-  
-create  trigger refresh_calculation_before_delete_lc_over_statements before delete on `lc_overdraft_bank_statements` for each row 
-begin 
-	delete from `temp_deleted_statements` where company_id = old.company_id and table_name = 'lc_overdraft_bank_statements';
-	insert into `temp_deleted_statements` (company_id,table_name,deleted_id) values (old.company_id,'lc_overdraft_bank_statements',old.id);
-end //
+-- refresh_calculation_before_delete_lc_over_statements اتشال (2026-12-06): كان بيسجل id الصف المحذوف في temp_deleted_statements
+-- عشان اول صف يتعمل بعده ياخده ، ودا كان بيلخبط ترتيب اليوم ويوقع الحفظ لما شركتين يسجلوا نفس الـ id
  delimiter ; 
  

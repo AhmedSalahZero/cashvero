@@ -856,6 +856,22 @@ class BankStatementController
         $fullModelClass = 'App\Models\\'.$statementModelName;
         $bankStatementRecord = $fullModelClass::find($statementId) ;
 		/**
+		 * An overdraft's month-end interest row is that month's interest: the trigger sums the
+		 * whole month onto it, and the facility generator keeps one row per month. Moved into
+		 * another month it would leave its own month empty and double the other one, so its date
+		 * may only change inside its month. A current account's row may move: company 92 books
+		 * the interest on the date the bank posts it, the 1st of the next month (user decision
+		 * 2026-12-06).
+		 */
+		if ($bankStatementRecord
+			&& in_array($bankStatementRecord->getTable(), \App\Support\BankStatements\OverdraftStatementCascade::TABLES, true)
+			&& in_array($bankStatementRecord->interest_type ?? null, \App\Support\BankStatements\GeneratedMonthEndInterestRows::INTEREST_TYPES, true)
+			&& Carbon::make($bankStatementRecord->date)->format('Y-m') !== Carbon::make($date)->format('Y-m')) {
+			$message = __('The interest date must stay within :month.', ['month' => Carbon::make($bankStatementRecord->date)->format('m-Y')]);
+
+			return redirect()->back()->withErrors(['date' => $message])->with('fail', $message);
+		}
+		/**
 		 * ⚠️ REAL BUG FIXED HERE (client-flagged, 2026-08-11): this
 		 * Odoo journal-linking block assumes every statement type has a
 		 * `financial_institution_account_id` column and an

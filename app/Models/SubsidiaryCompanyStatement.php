@@ -123,11 +123,6 @@ class SubsidiaryCompanyStatement extends Model  implements IHaveStatement
 			static::creating(function(self $model){
 				$model->created_at = now();
 				$date = $model->date ;
-				$row = DB::table('temp_deleted_statements')->where('company_id',$model->company_id)->where('table_name','subsidiary_company_statements')->first();
-				if($row){
-					$model->id = $row->deleted_id;
-					DB::table('temp_deleted_statements')->where('company_id',$model->company_id)->where('table_name','subsidiary_company_statements')->delete();
-				}
 				
 				$time  = now()->format('H:i:s');
 				

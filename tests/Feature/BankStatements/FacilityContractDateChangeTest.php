@@ -48,22 +48,11 @@ class FacilityContractDateChangeTest extends TestCase
     ];
 
     /**
-     * ⚠️ SEPARATE PRE-EXISTING BUG, deliberately NOT fixed here.
-     *
-     * The generator computes
-     *   $isLastDayOfMonth = $start->isSameDay($start->endOfMonth());
-     * and Carbon's endOfMonth() MUTATES $start, so the comparison is
-     * always a date against itself — always true. Index 0 of the loop
-     * is therefore always skipped, and the contract's FIRST month never
-     * gets a row: a contract starting 1 January produces February
-     * onwards, and one starting 1 August produces September onwards.
-     *
-     * These expectations describe what the code does today, not what it
-     * should do. Fixing it changes generated interest rows on every
-     * facility on record, so it is the project owner's call — raised
-     * separately.
+     * The contract's first month gets its row too. The old generator skipped it always
+     * (Carbon's endOfMonth() mutated the start date it compared with); fixed on 2026-12-06 as
+     * in the old system. A contract starting on a month's last day still gets none for that month.
      */
-    private const FIRST_MONTH_NOTE = 'The contract\'s first month is skipped — pre-existing Carbon mutation bug, see FIRST_MONTH_NOTE.';
+    private const FIRST_MONTH_NOTE = 'The contract\'s first month gets its month-end row.';
 
     /** @var list<string> */
     private array $created = [];
@@ -87,7 +76,7 @@ class FacilityContractDateChangeTest extends TestCase
 
     private function buildSchemaFor(string $facilityTable, string $statementsTable, string $foreignKey): void
     {
-        foreach ([$facilityTable, $statementsTable, 'record_activities', 'temp_deleted_statements'] as $table) {
+        foreach ([$facilityTable, $statementsTable, 'record_activities'] as $table) {
             Schema::dropIfExists($table);
             $this->created[] = $table;
         }
@@ -138,14 +127,6 @@ class FacilityContractDateChangeTest extends TestCase
             $table->text('description')->nullable();
             $table->longText('field_changes')->nullable();
             $table->timestamp('created_at')->nullable();
-        });
-
-        Schema::create('temp_deleted_statements', function ($table) {
-            $table->bigIncrements('id');
-            $table->unsignedBigInteger('company_id')->default(0);
-            $table->string('table_name')->nullable();
-            $table->unsignedBigInteger('deleted_id')->default(0);
-            $table->timestamps();
         });
 
         DB::table($facilityTable)->insert([
@@ -207,7 +188,7 @@ class FacilityContractDateChangeTest extends TestCase
 
         $this->generate($model, $facilityTable, '2026-01-01', '2026-12-31');
         $this->assertSame([
-            '2026-02-28', '2026-03-31', '2026-04-30', '2026-05-31', '2026-06-30',
+            '2026-01-31', '2026-02-28', '2026-03-31', '2026-04-30', '2026-05-31', '2026-06-30',
             '2026-07-31', '2026-08-31', '2026-09-30', '2026-10-31', '2026-11-30', '2026-12-31',
         ], $this->monthEndDates($statementsTable, $foreignKey), self::FIRST_MONTH_NOTE);
 
@@ -256,7 +237,7 @@ class FacilityContractDateChangeTest extends TestCase
         $this->generate($model, $facilityTable, '2026-01-01', '2026-06-30');
 
         $this->assertSame([
-            '2026-02-28', '2026-03-31', '2026-04-30', '2026-05-31', '2026-06-30',
+            '2026-01-31', '2026-02-28', '2026-03-31', '2026-04-30', '2026-05-31', '2026-06-30',
         ], $this->monthEndDates($statementsTable, $foreignKey), self::FIRST_MONTH_NOTE);
     }
 
@@ -295,7 +276,7 @@ class FacilityContractDateChangeTest extends TestCase
 
         $this->generate($model, $facilityTable, '2026-01-01', '2026-12-31');
 
-        $this->assertCount(11, $this->monthEndDates($statementsTable, $foreignKey), self::FIRST_MONTH_NOTE);
+        $this->assertCount(12, $this->monthEndDates($statementsTable, $foreignKey), self::FIRST_MONTH_NOTE);
     }
 
     /**

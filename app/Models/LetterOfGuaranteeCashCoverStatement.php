@@ -114,12 +114,6 @@ class LetterOfGuaranteeCashCoverStatement extends Model
 				$date = $model->date ;
 				$time  = now()->format('H:i:s');
 				
-				$row = DB::table('temp_deleted_statements')->where('company_id',$model->company_id)->where('table_name','letter_of_guarantee_cash_cover_statements')->first();
-				
-				if($row){
-					$model->id = $row->deleted_id;
-					DB::table('temp_deleted_statements')->where('company_id',$model->company_id)->where('table_name','letter_of_guarantee_cash_cover_statements')->delete();
-				}
 				
 				
 				/**

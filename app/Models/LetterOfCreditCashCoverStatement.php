@@ -110,11 +110,6 @@ class LetterOfCreditCashCoverStatement extends Model
 				$model->created_at = now();
 				$date = $model->date ;
 				$time  = now()->format('H:i:s');
-				$row = DB::table('temp_deleted_statements')->where('company_id',$model->company_id)->where('table_name','letter_of_credit_cash_cover_statements')->first();
-				if($row){
-					$model->id = $row->deleted_id;
-					DB::table('temp_deleted_statements')->where('company_id',$model->company_id)->where('table_name','letter_of_credit_cash_cover_statements')->delete();
-				}
 				/**
 				 * * ترتيب نفس اليوم : تاريخ الحركة ثم لحظة الانشاء الفعلية (الحركة الجديدة بعد كل حركات نفس اليوم)
 				 */

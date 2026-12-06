@@ -393,6 +393,8 @@ class CurrentAccountBankStatement extends Model  implements IHaveStatement
 		];
 		$updatedData = array_merge($updatedData, $additionUpdateData);
 		if (in_array($this->interest_type ?? null, GeneratedMonthEndInterestRows::INTEREST_TYPES, true)) {
+			// The pencil keeps the figure on a current account even when only the date moved: the same
+			// request posts it to Odoo (user decision 2026-12-06). typeAfterEdit() is for overdrafts.
 			$updatedData['interest_type'] = Request()->has('is_end_of_month_final') ? 'end_of_month_final' : 'end_of_month';
 		}
 		DB::transaction(function () use ($updatedData, $date, $oldFullDate) {
@@ -421,12 +423,6 @@ class CurrentAccountBankStatement extends Model  implements IHaveStatement
 				$model->created_at = now();
 				$date = $model->date ;
 				$time  = now()->format('H:i:s');
-				$row = DB::table('temp_deleted_statements')->where('company_id',$model->company_id)->where('table_name','current_account_bank_statements')->first();
-				
-				if($row){
-					$model->id = $row->deleted_id;
-					DB::table('temp_deleted_statements')->where('company_id',$model->company_id)->where('table_name','current_account_bank_statements')->delete();
-				}
 				/**
 				 * * ترتيب نفس اليوم : الرصيد الافتتاحي اولا ، ثم الحركات بترتيب الانشاء الفعلي ، ثم فوايد نهاية الشهر في آخر اليوم
 				 */

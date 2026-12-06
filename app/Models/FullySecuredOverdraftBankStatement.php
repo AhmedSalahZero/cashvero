@@ -97,7 +97,10 @@ class FullySecuredOverdraftBankStatement extends Model
 	public $oldFullDate = null;
 	public static function updateNextRows(self $model):string 
 	{
-		$minDate  = $model->date ;
+		// In the `updated` hook getRawOriginal() still holds the date before the save, so a row
+		// moved to a later month also works out again the month it left.
+		$oldDate = $model->getRawOriginal('date') ?: $model->date;
+		$minDate = min((string) $model->date, (string) $oldDate);
 		
 		DB::table('fully_secured_overdrafts')->where('id',$model->fully_secured_overdraft_id)->update([
 			'oldest_date'=>$minDate,
@@ -111,12 +114,7 @@ class FullySecuredOverdraftBankStatement extends Model
 		 * * ودا غلط مفروض التاريخ الاقل ما بين التاريخ الجديد و القديم للعنصر بحيث دايما يبدا يحدث من عنده
 		 */
 		$tableName = (new self)->getTable();
-		 StatementCascade::touchRows(
-			DB::table($tableName)
-		->where('date','>=',$minDate)
-		->where('fully_secured_overdraft_id',$model->fully_secured_overdraft_id),
-			'date asc , priority asc , id asc'
-		);
+		\App\Support\BankStatements\OverdraftStatementCascade::fromDate($tableName, 'fully_secured_overdraft_id', (int) $model->fully_secured_overdraft_id, (string) $minDate);
 		
 		return $minDate;
 
@@ -161,7 +159,7 @@ class FullySecuredOverdraftBankStatement extends Model
 					}else{
 						DB::table((new self)->getTable())
 						->where('full_date','>=',$minDate)
-						->orderByRaw('full_date asc , priority asc , id asc')
+						->orderByRaw(\App\Support\BankStatements\OverdraftStatementCascade::ORDER)
 						->where('fully_secured_overdraft_id',$model->fully_secured_overdraft_id)->update([
 							'updated_at'=>now()
 						]);
@@ -190,6 +188,14 @@ class FullySecuredOverdraftBankStatement extends Model
 				$fullySecuredOverdraftBankStatement->credit = 0;
 				$fullySecuredOverdraftBankStatement->save();
 				
+			});
+
+			/**
+			 * * الـ deleting بيحفظ الصف بصفر والشهر بيتحسب وهو لسه موجود ، فبعد ما يتمسح
+			 * * الشهر بيتحسب تاني عشان صف آخر الشهر مايفضلش شايل فايدته
+			 */
+			static::deleted(function(self $model){
+				\App\Support\BankStatements\OverdraftStatementCascade::fromDate((new self)->getTable(), 'fully_secured_overdraft_id', (int) $model->fully_secured_overdraft_id, (string) $model->date);
 			});
 		}
 		

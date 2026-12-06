@@ -139,20 +139,7 @@ class FinancialInstitutionAccountController
 				->where('is_beginning_balance',0)
 				->where('date','<=',$balanceDate);
 
-			$deletedOrphans = \App\Support\BankStatements\GeneratedMonthEndInterestRows::onlyUntouchedIn($orphanQuery)->delete();
-
-			if($deletedOrphans){
-				/**
-				 * * ال trigger بتاع before delete بيسيب اخر id متحذف في
-				 * * temp_deleted_statements علشان اول صف يتعمل بعد كدا ياخد نفس ال id
-				 * * ده مطلوب في سيناريو حذف و اعادة انشاء .. لكن هنا احنا بنحذف نهائي
-				 * * فا بنمسح الاثر ده علشان صف تاني ما ياخدش ال id بالغلط في ريكوست بعدين
-				 */
-				DB::table('temp_deleted_statements')
-					->where('company_id',$company->id)
-					->where('table_name','current_account_bank_statements')
-					->delete();
-			}
+			\App\Support\BankStatements\GeneratedMonthEndInterestRows::onlyUntouchedIn($orphanQuery)->delete();
 
 			$currentAccountBeginningBalance = $financialInstitutionAccount->getOpeningBalanceFromCurrentAccountBankStatement() ;
 
