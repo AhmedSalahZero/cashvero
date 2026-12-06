@@ -165,9 +165,11 @@ function onExchangeRateBlur() {
         result = parseFloat(raw);
     }
     if (!isFinite(result) || isNaN(result)) result = 0;
-    result = Math.round(result * 10000) / 10000;
-    form.value.exchange_rate = result;
-    exchangeRateDisplay.value = String(result);
+    /* 10 decimals, the scale of buy_or_sell_currencies.exchange_rate.
+       toFixed keeps a very small rate out of 1e-8 notation. */
+    const fixed = result.toFixed(10).replace(/\.?0+$/, '');
+    form.value.exchange_rate = Number(fixed);
+    exchangeRateDisplay.value = fixed;
 }
 
 /* ── Cascading: Account Numbers, based on Bank + Account Type + Currency
