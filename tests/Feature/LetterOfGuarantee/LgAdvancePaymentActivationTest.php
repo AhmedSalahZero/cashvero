@@ -100,7 +100,16 @@ class LgAdvancePaymentActivationTest extends TestCase
             'company_id' => self::COMPANY,
         ]);
 
-        $this->actingAs((new User)->forceFill(['id' => 7, 'name' => 'Tester']));
+        $this->actingAs($this->tester(['id' => 7, 'name' => 'Tester']));
+    }
+
+    /**
+     * The scratch schema has no roles tables. The activity log asks whether the actor is a
+     * Super Admin, so the tester carries an empty role list, like a user with no role.
+     */
+    private function tester(array $attributes): User
+    {
+        return (new User)->forceFill($attributes)->setRelation('roles', new \Illuminate\Database\Eloquent\Collection);
     }
 
     protected function tearDown(): void
@@ -307,7 +316,7 @@ class LgAdvancePaymentActivationTest extends TestCase
     public function test_nothing_is_sent_to_odoo_until_the_lg_is_activated(): void
     {
         DB::table('companies')->where('id', self::COMPANY)->update(['odoo_db_url' => 'https://odoo.invalid', 'odoo_db_name' => 'test']);
-        $this->actingAs((new User)->forceFill(['id' => 7, 'name' => 'Tester', 'odoo_username' => 'tester', 'odoo_db_password' => 'secret']));
+        $this->actingAs($this->tester(['id' => 7, 'name' => 'Tester', 'odoo_username' => 'tester', 'odoo_db_password' => 'secret']));
 
         $this->assertFalse($this->odooCallsQueuedBy(fn () => $this->issue()));
         $this->assertTrue(

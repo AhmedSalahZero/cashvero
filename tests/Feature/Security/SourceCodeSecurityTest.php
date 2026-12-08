@@ -41,6 +41,14 @@ class SourceCodeSecurityTest extends StaticSecurityTestCase
     ];
 
     /**
+     * Reads the php-flasher messages that the app itself put in the session, only in the console
+     * process that builds the demo company. No request data reaches it.
+     */
+    private const REVIEWED_UNSERIALIZE_CALLS = [
+        'app/Services/DemoCompany/InternalFormClient.php' => 1,
+    ];
+
+    /**
      * RATCHET. Raw SQL built from variables, per file, as of the audit. Every one of these was
      * traced when this test was written: the variable is a table/column name from a class
      * constant, a literal chosen by the code, or an integer — never request text, and user-typed
@@ -107,6 +115,7 @@ class SourceCodeSecurityTest extends StaticSecurityTestCase
     {
         $evidence = [];
         $extractSeen = [];
+        $unserializeSeen = [];
 
         foreach (['app', 'routes', 'config', 'database'] as $dir) {
             foreach ($this->scan->files($dir, 'php') as $file) {
@@ -117,6 +126,14 @@ class SourceCodeSecurityTest extends StaticSecurityTestCase
                         $extractSeen[$relative] = ($extractSeen[$relative] ?? 0) + 1;
 
                         if ($extractSeen[$relative] <= self::REVIEWED_EXTRACT_CALLS[$relative]) {
+                            continue;
+                        }
+                    }
+
+                    if ($hit['call'] === 'unserialize' && isset(self::REVIEWED_UNSERIALIZE_CALLS[$relative])) {
+                        $unserializeSeen[$relative] = ($unserializeSeen[$relative] ?? 0) + 1;
+
+                        if ($unserializeSeen[$relative] <= self::REVIEWED_UNSERIALIZE_CALLS[$relative]) {
                             continue;
                         }
                     }

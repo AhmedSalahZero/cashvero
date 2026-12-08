@@ -19,6 +19,15 @@ use Tests\TestCase;
  */
 class TestIsolationTest extends TestCase
 {
+    /**
+     * Tests of data-fix migrations that only touch rows of one real company. They build those rows
+     * themselves in the test database, so the company number is the migration's target, not real data.
+     */
+    private const REVIEWED_DATA_FIX_TESTS = [
+        'InvoiceDueDateTest.php', // 2026_11_30_130000_fix_wrong_dates_of_invoices_4331_and_4339 (company 148)
+        'FixOrderOfCleanOverdraftRows599And600Test.php', // 2026_12_06_150000_fix_order_of_clean_overdraft_rows_599_and_600 (company 148)
+    ];
+
     public function test_the_suite_is_connected_to_the_test_database_as_the_test_user(): void
     {
         $this->assertSame('cashvero_test', DB::connection()->getDatabaseName());
@@ -113,7 +122,11 @@ class TestIsolationTest extends TestCase
 
         $found = [];
         foreach ($patterns as $what => $pattern) {
-            foreach ($this->filesMatching($pattern, base_path('tests'), ['TestIsolationTest.php', 'e2e']) as $file) {
+            $skip = ['TestIsolationTest.php', 'e2e'];
+            if ($what === 'a real company by number') {
+                $skip = [...$skip, ...self::REVIEWED_DATA_FIX_TESTS];
+            }
+            foreach ($this->filesMatching($pattern, base_path('tests'), $skip) as $file) {
                 $found[] = "{$file}: {$what}";
             }
         }

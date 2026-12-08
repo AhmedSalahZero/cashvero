@@ -36,6 +36,12 @@ abstract class TestCase extends BaseTestCase
         \App\Support\Activity\ActivityLogger::class => ['capture' => [], 'muted' => 0],
         \App\Support\ShareholderAccounts\AccountNumberLabel::class => ['nameCache' => []],
         \App\Http\Middleware\EnforcePermission::class => ['logged' => []],
+        /*
+         * Eloquent remembers the column list of each model's table the first time a model with
+         * $guarded fills it. A test on cashvero_test_scratch builds smaller copies of the real
+         * tables, so a list remembered from cashvero_test made it write columns the copy lacks.
+         */
+        \Illuminate\Database\Eloquent\Model::class => ['guardableColumns' => []],
     ];
 
     protected function setUp(): void
