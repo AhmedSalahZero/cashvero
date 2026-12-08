@@ -256,8 +256,9 @@ class RecordActivityTest extends TestCase
     {
         // Xdebug's "develop" mode keeps the local variables of every frame that threw until the
         // process ends, so the guard is never destroyed and this cannot be observed. Production
-        // runs without Xdebug; run with XDEBUG_MODE=off (as CI does) to check it.
-        if (extension_loaded('xdebug') && str_contains((string) ini_get('xdebug.mode'), 'develop')) {
+        // runs without Xdebug; run with XDEBUG_MODE=off (as CI does) to check it. The active mode
+        // is read from xdebug_info(): ini_get() keeps the php.ini value when XDEBUG_MODE overrides it.
+        if (function_exists('xdebug_info') && in_array('develop', xdebug_info('mode'), true)) {
             $this->markTestSkipped('Xdebug develop mode holds on to the guard; run with XDEBUG_MODE=off.');
         }
 
