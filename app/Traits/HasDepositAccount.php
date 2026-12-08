@@ -8,7 +8,6 @@ use App\Models\ForeignExchangeRate;
 use App\Models\CurrentAccountBankStatement;
 use App\Models\FinancialInstitutionAccount;
 use App\Models\TimeOfDeposit;
-use App\OdooSetting;
 use App\Services\Api\CashExpenseOdooService;
 use App\Services\Api\TimeOrCertificateOfDepositOdooService;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -33,7 +32,12 @@ trait HasDepositAccount
 		$commentEn=$this instanceof TimeOfDeposit ? __('Time Of Deposit') . ' '. $accountNumber : __('Certificate Of Deposit')  . ' '. $accountNumber;
 		$commentAr=$this instanceof TimeOfDeposit ? __('Time Of Deposit') . ' '. $accountNumber : __('Certificate Of Deposit')  . ' '. $accountNumber;
 		
-		CurrentAccountBankStatement::deleteButTriggerChangeOnLastElement($this->currentAccountBankStatements->where('type',CurrentAccountBankStatement::DEDUCTED_FOR_CURRENT_ACCOUNT));
+		/**
+		 * * values() عشان صف الخصم ياخد key صفر فيتمسح بالـ model والأرصدة اللي بعده تتحسب .
+		 * * من غيرها ، لو الوديعة عليها صفوف تانية (تجديد ، استحقاق) ، كان بيتمسح من غير
+		 * * إعادة حساب ، ولما تاريخ البداية يتغير المبلغ كان بيفضل مخصوم مرتين
+		 */
+		CurrentAccountBankStatement::deleteButTriggerChangeOnLastElement($this->currentAccountBankStatements->where('type',CurrentAccountBankStatement::DEDUCTED_FOR_CURRENT_ACCOUNT)->values());
 		if($deductedFromAccountId){
 			$accountType = AccountType::onlyCurrentAccount()->first();
 			$accountNumber = FinancialInstitutionAccount::find($deductedFromAccountId)->getAccountNumber();
@@ -81,6 +85,18 @@ trait HasDepositAccount
 			.' ('.Carbon::make($openingDate)->format('d-m-Y').')';
 	}
 
+	/**
+	 * * صفوف الوديعة ممكن تبقى على حسابين : صف الخصم على الحساب اللي اتخصمت منه ،
+	 * * والتجديد والاستحقاق على حساب الاستحقاق . الأرصدة بتتحسب من أقدم صف ممسوح في
+	 * * المجموعة بس ، فكل حساب بيتمسح لوحده عشان أرصدة الحسابين تتحسب
+	 */
+	public function deleteStatementRowsOfEveryAccount(): void
+	{
+		$this->currentAccountBankStatements
+			->groupBy('financial_institution_account_id')
+			->each(fn ($accountStatements) => CurrentAccountBankStatement::deleteButTriggerChangeOnLastElement($accountStatements->values()));
+		$this->unsetRelation('currentAccountBankStatements');
+	}
 	/**
 	 * * صفوف الكشف اللي عملية الاستحقاق أو الكسر هي اللي عملتها — و دي
 	 * * بس اللي المفروض تتحذف لما نتراجع عنها
@@ -219,6 +235,56 @@ trait HasDepositAccount
 	
 	
 	
+	/**
+	 * * الفحص اللي بيتعمل قبل الاستحقاق أو الكسر ، قبل ما الحالة تتغير :
+	 * * - الوديعة لسه running : المرة التانية كانت بتكتب صف أصل تاني في الكشف
+	 * * - قيد الفايدة يقدر يتعمل في أودو (لو فيه فايدة)
+	 * * - قيد أصل الوديعة يقدر يتعمل في أودو
+	 */
+	public function maturityOrBreakError(string $date, float $interestAmount, $settlementAccountId): ?string
+	{
+		if($this->getStatus() !== self::RUNNING){
+			return $this instanceof TimeOfDeposit ? __('This time deposit is no longer running.') : __('This certificate of deposit is no longer running.');
+		}
+		if($interestAmount > 0 && $error = $this->interestOdooLinkError($date)){
+			return $error ;
+		}
+		return $this->depositOdooLinkError(true,$date,$settlementAccountId);
+	}
+	/**
+	 * * نفس شرط handleTdOrCdStoreDepositForOdoo ونفس الحسابات اللي
+	 * * handleTdOrCdStoreDepositWithoutJournalForOdoo بتبني عليها قيد أصل
+	 * * الوديعة. بيرجّع رسالة لو حاجة منهم مش مربوطة بأودو ، عشان الاستحقاق
+	 * * أو الكسر يترفض قبل ما الحالة تتغير
+	 */
+	public function depositOdooLinkError(bool $isBreakOrApplyDeposit, string $date, $fromAccountId): ?string
+	{
+		$company = $this->company ;
+		if(!$company->hasOdooIntegrationCredentials() || !$company->withinIntegrationDate($date) || ($this->isOpeningBalance() && !$isBreakOrApplyDeposit)){
+			return null ;
+		}
+		$fromAccount = $fromAccountId ? FinancialInstitutionAccount::find($fromAccountId) : null ;
+		if(!$fromAccount){
+			return null ;
+		}
+		$financialInstitution = $this->financialInstitution ;
+		$bankName = $financialInstitution->getName();
+		$fromAccountModel = $financialInstitution->getAccountFromTypeAndNumber(27,$fromAccount->getAccountNumber());
+		if(!$fromAccountModel || !$fromAccountModel->getOdooId()){
+			return __('Account :account at :bank is not linked to Odoo. Add its Odoo Code from the account edit page, then try again.', ['account' => $fromAccount->getAccountNumber(), 'bank' => $bankName]);
+		}
+		if(!$fromAccountModel->getJournalId()){
+			return self::accountJournalMissingError($fromAccount->getAccountNumber(), $bankName);
+		}
+		$depositModel = $financialInstitution->getAccountFromTypeAndNumber($this->getAccountTypeId(),$this->getAccountNumber());
+		if(!$depositModel || !$depositModel->odoo_id){
+			return $this instanceof TimeOfDeposit
+				? __('Time deposit :number is not linked to Odoo. Add its Odoo Code from the deposit edit page, then try again.', ['number' => $this->getAccountNumber()])
+				: __('Certificate of deposit :number is not linked to Odoo. Add its Odoo Code from the certificate edit page, then try again.', ['number' => $this->getAccountNumber()]);
+		}
+		return self::currencyOdooLinkError((string) $this->getCurrency());
+	}
+
 	public function handleTdOrCdStoreDepositWithoutJournalForOdoo(bool $isBreakOrApplyDeposit)
 	{
 		
@@ -269,50 +335,25 @@ trait HasDepositAccount
 		// }
 	}
 
-	public function storeRenewal(string $expiryDate,float $newInterestRate)
-	{
-		$company = $this->company ;
-		$isOpeningBalance = $this->isOpeningBalance();
-		if($company->hasOdooIntegrationCredentials() && !$isOpeningBalance){
-				$interestAmount = $this->getInterestAmount();
-			$timeOfCertificateOdooService = new TimeOrCertificateOfDepositOdooService($company);
-			$fromFinancialInstitution = $this->financialInstitution;
-			$debitAccountTypeId = 27 ;
-			$currencyName = $this->getCurrency();
-			$date = $expiryDate;
-			$odooCurrencyId = Currency::getOdooId($currencyName);
-			/**
-			 * @var OdooSetting $odooSetting
-			 */
-			$odooSetting = $company->odooSetting ;
-	//		$creditAccountTypeId = $this instanceof TimeOfDeposit ? 28 : 29  ;
-			$debitAccountNumber = FinancialInstitutionAccount::find($this->deducted_from_account_id)->getAccountNumber();
-			//$creditAccountNumber = $this->getAccountNumber() ;
-			$toFinancialInstitution = $fromFinancialInstitution;
-			// $creditJournalId = $fromFinancialInstitution->getJournalIdForAccount($creditAccountTypeId,$creditAccountNumber);
-			//  $creditOdooId = $fromFinancialInstitution->getOdooIdForAccount($creditAccountTypeId,$creditAccountNumber);
-			$debitJournalId = $toFinancialInstitution->getJournalIdForAccount($debitAccountTypeId,$debitAccountNumber);
-			$debitOdooId = $toFinancialInstitution->getOdooIdForAccount($debitAccountTypeId,$debitAccountNumber);
-			$creditAccountTypeId = $odooSetting->getInterestRevenueOdooId();
-			$ref =$this instanceof TimeOfDeposit ? __('Time Of Deposit Renewal Interest') : __('Certificate Of Deposit Renewal Interest');
-			$message=$ref;
-			$interestAmount = $newInterestRate;
-			$result = $timeOfCertificateOdooService->createMoneyDepositInBank($date,$interestAmount,$odooCurrencyId,$debitJournalId,$debitOdooId,$creditAccountTypeId,$ref,null,$message,$this->getAmountInMainFunctionalCurrency($interestAmount,$date));
-			$this->renewal_account_bank_statement_line_id = $result['account_bank_statement_line_id'];
-			$this->renewal_journal_entry_id = $result['journal_entry_id'];
-			$this->save();
-		}
-	
-			
-	}
-
-	public function reverseOdooDeposit(CurrentAccountBankStatement $breakInterestStatement)
+	/**
+	 * * عكس الاستحقاق أو الكسر بيفك قيد الفايدة (لو فيه) وقيد أصل الوديعة.
+	 * * قبل كده الاتنين كانوا بيتفكوا بس لو فيه صف فايدة ، فالاستحقاق اللي
+	 * * فايدته صفر كان بيسيب قيد الأصل في أودو بعد العكس. العمود بيتفضى عشان
+	 * * الاستحقاق الجاي مايحاولش يفك نفس القيد تاني
+	 */
+	public function reverseOdooDeposit(?CurrentAccountBankStatement $breakInterestStatement)
 	{
 		$company = $this->company;
 		if($company->hasOdooIntegrationCredentials()){
-			$this->deletePeriodInterest($breakInterestStatement);
-			(new CashExpenseOdooService($company))->unlink($this->store_break_journal_entry_id);
+			if($breakInterestStatement){
+				$this->deletePeriodInterest($breakInterestStatement);
+			}
+			if($this->store_break_journal_entry_id){
+				(new CashExpenseOdooService($company))->unlink($this->store_break_journal_entry_id);
+				$this->store_break_journal_entry_id = null ;
+				$this->save();
+			}
 		}
-	}	
+	}
 	
 }

@@ -114,8 +114,9 @@ const depositForm = ref({ deposit_date: '', actual_interest_amount: 0, settlemen
 function openApplyDeposit(row) {
     depositTarget.value = row;
     /* الحساب اللي الوديعة هتترد عليه — بيتعبى مبدئيا بحساب الخصم الاصلي،
-       وبيفضل فاضي لو الوديعة اتسجلت opening balance فا اليوزر لازم يختار. */
-    depositForm.value = { deposit_date: '', actual_interest_amount: row.interest_amount || 0, settlement_account_id: row.settlement_account_id || '' };
+       وبيفضل فاضي لو الوديعة اتسجلت opening balance فا اليوزر لازم يختار.
+       الفايدة المقترحة هي اللي لسه ماتسجلتش: التجديد بيسجل فايدة المدة كلها في أولها. */
+    depositForm.value = { deposit_date: '', actual_interest_amount: row.maturity_interest_amount || 0, settlement_account_id: row.settlement_account_id || '' };
 }
 function submitApplyDeposit() {
     router.post(depositTarget.value.apply_deposit_url, depositForm.value, {

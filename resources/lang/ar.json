@@ -5271,5 +5271,16 @@
     "Customers Past Due Invoices": "فواتير العملاء المتأخرة السداد",
     "Suppliers Past Due Invoices": "فواتير الموردين المتأخرة السداد",
     "Forecasted Project Collection": "التحصيلات المتوقعة من المشروعات",
-    "Forecasted Suppliers Contract Payments": "المدفوعات المتوقعة لعقود الموردين"
+    "Forecasted Suppliers Contract Payments": "المدفوعات المتوقعة لعقود الموردين",
+    "Bank :bank is not linked to an interest revenue account. Link it in the Interest Revenues Accounts section of the Other Odoo Integration Settings page, then try again.": "البنك :bank غير مربوط بحساب إيراد فوائد. اربطه من قسم حسابات إيرادات الفوائد في صفحة إعدادات تكامل أودو الأخرى، ثم حاول مرة أخرى.",
+    "Account :account at :bank is not linked to Odoo. Add its Odoo Code from the account edit page, then try again.": "الحساب :account في :bank غير مربوط بأودو. أضف له كود أودو من صفحة تعديل الحساب، ثم حاول مرة أخرى.",
+    "Time deposit :number is not linked to Odoo. Add its Odoo Code from the deposit edit page, then try again.": "الوديعة :number غير مربوطة بأودو. أضف لها كود أودو من صفحة تعديل الوديعة، ثم حاول مرة أخرى.",
+    "Certificate of deposit :number is not linked to Odoo. Add its Odoo Code from the certificate edit page, then try again.": "الشهادة :number غير مربوطة بأودو. أضف لها كود أودو من صفحة تعديل الشهادة، ثم حاول مرة أخرى.",
+    "Currency :currency is not linked to Odoo. Please contact support.": "العملة :currency غير مربوطة بأودو. تواصل مع الدعم الفني.",
+    "Interest dated :date is already entered. To enter it again, delete it first from View Periodic Interests.": "توجد فائدة مسجلة بتاريخ :date بالفعل. لإدخالها من جديد احذفها أولا من عرض الفوائد الدورية.",
+    "This time deposit is no longer running.": "هذه الوديعة لم تعد سارية.",
+    "This certificate of deposit is no longer running.": "هذه الشهادة لم تعد سارية.",
+    "This deposit was already renewed from :date.": "تم تجديد هذه الوديعة من تاريخ :date من قبل.",
+    "Choose a bank for every interest revenue account.": "اختر البنك لكل حساب إيراد فوائد.",
+    "Account :account at :bank has no Odoo journal. In Odoo, make its Odoo Code the default account of a bank journal, then save the account again from the account edit page.": "الحساب :account في :bank ليس له دفتر يومية في أودو. اجعل كود أودو الخاص به الحساب الافتراضي لدفتر يومية بنكي في أودو، ثم احفظ الحساب مرة أخرى من صفحة تعديل الحساب."
 }

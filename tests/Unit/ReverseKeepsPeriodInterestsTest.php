@@ -215,7 +215,7 @@ class ReverseKeepsPeriodInterestsTest extends TestCase
             $this->assertNotEmpty($matches);
 
             $this->assertStringContainsString(
-                'currentAccountBankStatements)',
+                'deleteStatementRowsOfEveryAccount()',
                 $matches[0],
                 'destroy لازم تفضل بتحذف كل حاجة'
             );

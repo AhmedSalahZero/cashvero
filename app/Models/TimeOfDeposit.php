@@ -426,9 +426,14 @@ class TimeOfDeposit extends Model implements IHasDebitCurrentAccountStatement
     {
         return Carbon::make($this->getEndDate())->lessThanOrEqualTo(now());
     }
+    /**
+     * * صف فايدة التجديد في الكشف ، بتاريخ الاستحقاق القديم. كان بيدوّر كمان
+     * * على is_debit = 1 ، وصف التجديد بيتكتب من غير العمود ده ، فكان بيرجع
+     * * null دايماً وتعديل التجديد بيقع
+     */
     public function renewalDebitCurrentAccount(string $date)
     {
-        return $this->hasOne(CurrentAccountBankStatement::class, 'time_of_deposit_id', 'id')->where('is_debit', 1)->where('is_td_renewal', 1)->where('date', $date)->first();
+        return $this->hasOne(CurrentAccountBankStatement::class, 'time_of_deposit_id', 'id')->where('is_td_renewal', 1)->where('date', Carbon::make($date)->format('Y-m-d'))->first();
     }
     /**
      * ⚠️ REAL BUG FIXED HERE (found and confirmed with the project
@@ -469,8 +474,7 @@ class TimeOfDeposit extends Model implements IHasDebitCurrentAccountStatement
         $financialInstitutionId = $financialInstitution->id ;
         $interestAmount = $this->calculateInterestAmount($expiryDate, $renewalDate, $newInterestRate);
         $financialInstitutionAccount = FinancialInstitutionAccount::findByAccountNumber($accountNumber, getCurrentCompanyId(), $financialInstitutionId);
-        $this->storeCurrentAccountDebitBankStatement($statementDate, $interestAmount, $financialInstitutionAccount->id, true, $commentEn, $commentAr);
-        return $interestAmount;
+        return $this->storeCurrentAccountDebitBankStatement($statementDate, $interestAmount, $financialInstitutionAccount->id, true, $commentEn, $commentAr);
     }
     public static function getAmountAndInterestAtDates(array &$result, $foreignExchangeRates, $mainFunctionalCurrency, int $companyId, string $startDate, string $endDate, string $currentWeekYear)
     {

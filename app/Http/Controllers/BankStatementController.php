@@ -896,6 +896,15 @@ class BankStatementController
 			$financialInstitution = $financialInstitutionAccount?->financialInstitution;
 			$financialInstitutionId= $financialInstitution?->id;
 			/**
+			 * * الحفظ بيعمل قيد فايدة في أودو بالمبلغ الجديد (حتى لو صفر). لو البنك
+			 * * مش مربوط بحساب إيراد فوائد أو الحساب مالوش Odoo Code ، بنرفض قبل ما
+			 * * نفك القيد القديم أو نعدّل الصف ، بدل ما نقع بـ 500 في النص
+			 */
+			if($financialInstitutionAccount && $financialInstitutionId
+				&& $error = (new TimeOfDeposit())->interestOdooLinkError($date,$financialInstitutionId,$financialInstitutionAccountId,$company)){
+				return redirect()->back()->with('fail',$error);
+			}
+			/**
 			 * * الشركة من غير تكامل أودو ما عندهاش odoo_db_url ، و
 			 * * AuthTrait::$url نوعه string مش nullable — فمجرد إنشاء
 			 * * السيرفس كان بيرمي TypeError و يمنع تعديل صف الكشف من

@@ -93,16 +93,18 @@ const form = reactive(
     )
 );
 
-/* ── Interest Revenues Accounts repeater — one GL code per bank
-   (or "All"), matching the original exactly. ─────────────────────── */
+/* ── Interest Revenues Accounts repeater — one GL code per bank.
+   The interest entry looks the account up by the exact bank, so a row
+   without a bank (the old "All" option) was never used: it is gone until
+   the client asks for it. ─────────────────────────────────────────────── */
 let revenueIdCounter = 0;
-function newRevenueRow(financialInstitutionId = 'all', odooCode = '') {
+function newRevenueRow(financialInstitutionId = '', odooCode = '') {
     revenueIdCounter += 1;
     return { key: revenueIdCounter, financial_institution_id: financialInstitutionId, odoo_code: odooCode };
 }
 const revenues = ref(
     props.interestRevenueAccounts.length
-        ? props.interestRevenueAccounts.map(a => newRevenueRow(a.financial_institution_id ?? 'all', a.odoo_code))
+        ? props.interestRevenueAccounts.map(a => newRevenueRow(a.financial_institution_id ?? '', a.odoo_code))
         : [newRevenueRow()]
 );
 function addRevenueRow() {
@@ -128,7 +130,11 @@ function submit() {
             odoo_code: r.odoo_code,
         })),
     };
-    router.post(props.submitUrl, payload, { onFinish: () => { submitting.value = false; } });
+    // After a refusal the page keeps the rows the user typed instead of the saved ones.
+    router.post(props.submitUrl, payload, {
+        preserveState: (page) => Boolean(page.props.flash?.error) || Object.keys(page.props.errors ?? {}).length > 0,
+        onFinish: () => { submitting.value = false; },
+    });
 }
 </script>
 
@@ -159,7 +165,7 @@ function submit() {
                         <div class="w-56">
                             <label class="cvr-form-label">{{ $t('Bank') }} *</label>
                             <select v-model="row.financial_institution_id" class="cvr-input w-full px-3 py-2 rounded">
-                                <option value="all">{{ $t('All') }}</option>
+                                <option value="">{{ $t('Select Bank') }}</option>
                                 <option v-for="b in financialInstitutionBanks" :key="b.id" :value="b.id">{{ b.name }}</option>
                             </select>
                         </div>

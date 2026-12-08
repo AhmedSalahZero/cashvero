@@ -192,9 +192,9 @@ class DepositOdooForeignCurrencyTest extends TestCase
             $source
         );
         $this->assertSame(
-            2,
+            1,
             substr_count($source, '$this->getAmountInMainFunctionalCurrency('),
-            'النداءين لازم يمرروا المبلغ المحوّل'
+            'النداء لازم يمرر المبلغ المحوّل'
         );
     }
 

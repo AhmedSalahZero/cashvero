@@ -54,6 +54,15 @@ function errorFor(field) {
     return page.props.errors?.[field] ?? null;
 }
 
+/*
+ * Inertia keeps the page state on post/patch/delete by default. `isEdit`
+ * is read once, so after a saved edit the form would stay on "Edit
+ * Renewal" with no update url. Keep the state only when the save was
+ * refused, so the values the user typed stay on screen.
+ */
+const keepStateWhenRefused = (nextPage) =>
+    Boolean(nextPage.props.flash?.error) || Object.keys(nextPage.props.errors ?? {}).length > 0;
+
 const submitting = ref(false);
 function submit() {
     submitting.value = true;
@@ -64,9 +73,9 @@ function submit() {
         interest_amount: form.value.interest_amount,
     };
     if (isEdit) {
-        router.patch(props.updateUrl, payload, { onFinish: () => { submitting.value = false; } });
+        router.patch(props.updateUrl, payload, { preserveState: keepStateWhenRefused, onFinish: () => { submitting.value = false; } });
     } else {
-        router.post(props.storeUrl, payload, { onFinish: () => { submitting.value = false; } });
+        router.post(props.storeUrl, payload, { preserveState: keepStateWhenRefused, onFinish: () => { submitting.value = false; } });
     }
 }
 
@@ -77,7 +86,7 @@ const deletingRow = ref(false);
 function destroyRow() {
     if (deletingRow.value) return;
     deletingRow.value = true;
-    router.delete(deleteTarget.value.delete_url, { onFinish: () => { deletingRow.value = false; deleteTarget.value = null; } });
+    router.delete(deleteTarget.value.delete_url, { preserveState: keepStateWhenRefused, onFinish: () => { deletingRow.value = false; deleteTarget.value = null; } });
 }
 </script>
 

@@ -136,7 +136,27 @@ class OdooSettingController
          * * وهو لسه مش عارف أودو ردّ صح ولا لأ.
          */
         $submittedRevenues = array_filter((array) $request->get('revenues', []), 'is_array');
+
+        /**
+         * * صف من غير كود مش ربط : إما الصف الفاضي اللي الفورم بيعرضه لشركة مالهاش
+         * * ربط ، أو بنك المستخدم مسح كوده عشان يفك ربطه. مايتحسبش ولا يوقف حفظ
+         * * باقي الإعدادات ، ولو كل الصفوف كده الربط القديم بيتمسح
+         */
+        $submittedRevenues = array_filter($submittedRevenues, function (array $revenueArr) {
+            return trim((string) ($revenueArr['odoo_code'] ?? '')) !== '';
+        });
         $revenueResults = [];
+
+        /**
+         * * قيد الفايدة بيدوّر على حساب الإيراد بالبنك بالظبط ، فصف من غير بنك
+         * * (اختيار «All» القديم) عمره ما بيتستخدم. بنرفض قبل أي نداء لأودو
+         * * وقبل ما الربط القديم يتمسح
+         */
+        foreach ($submittedRevenues as $revenueArr) {
+            if (! isset($revenueArr['bank']) || ! is_numeric($revenueArr['bank'])) {
+                return back()->withInput()->with('fail', __('Choose a bank for every interest revenue account.'));
+            }
+        }
 
         foreach ($submittedRevenues as $revenueArr) {
             $code = $revenueArr['odoo_code'] ?? null;
