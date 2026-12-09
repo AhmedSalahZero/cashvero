@@ -872,14 +872,27 @@ function getDiffBetweenTwoDatesInDays(?Carbon $firstDate, ?Carbon $secondDate)
         // under Carbon 3 (this project's Laravel 12) instead of Carbon
         // 2's always-positive whole-day count. This shared helper is
         // used purely for "how many days between these two dates"
-        // displays (Cheque.php, PayableCheque.php,
-        // TimeOfDepositRenewalDateController, and 3 renewal/adjustment
+        // displays (TimeOfDepositRenewalDateController, and 3 renewal/adjustment
         // history tables) — every call site already passes dates in
         // chronological order, so forcing absolute + int is a safe,
         // root-cause fix for all of them at once, not just this page.
         return (int) $firstDate->diffInDays($secondDate, true);
     }
     return 0 ;
+}
+/**
+ * "Due After Days" on the cheque lists: days from today to the due date, so it goes down
+ * every day. Past the due date it says how many days late the cheque is.
+ */
+function formatDaysUntilDueDate(?string $dueDate): int|string
+{
+    $due = $dueDate ? Carbon::make($dueDate)?->startOfDay() : null;
+    if (! $due) {
+        return '-';
+    }
+    $days = (int) now()->startOfDay()->diffInDays($due);
+
+    return $days >= 0 ? $days : trans_choice('Overdue by :days day|Overdue by :days days', -$days, ['days' => -$days]);
 }
 
 function getCurrenciesForSuppliersAndCustomers(int $companyId):array
