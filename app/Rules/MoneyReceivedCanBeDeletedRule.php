@@ -35,15 +35,18 @@ class MoneyReceivedCanBeDeletedRule implements ImplicitRule
      * zeroing its debit/credit and re-saving it, which fires the `updated` model event and
      * cascades a full recalculation of every subsequent statement row's beginning/end balance
      * (see CurrentAccountBankStatement::updateNextRows() and its siblings). Removing an inflow
-     * shifts every day's balance downward by the same fixed amount from that point forward, so a
-     * check that only looked at today's final number could silently allow a deletion that would
-     * have made some day in the past show an impossible negative (or over-limit) balance.
+     * shifts every day's balance downward by about the receipt amount from that point forward
+     * (month-end interest rows are worked out again, so not always to the cent), so a check that
+     * only looked at today's final number could allow a deletion that would have made some day in
+     * the past show a negative (or over-limit) balance.
      *
-     * Instead of replaying that whole recalculation to check this, we ask a single, cheap
-     * question: what is the lowest end_balance (or, for an overdraft account, the lowest `room`
-     * — the remaining space under the facility limit) already on record for this account, on any
-     * date from the receipt's date onward? Since the shift is a fixed amount, checking that one
-     * worst point tells us whether the deletion is safe everywhere in the timeline.
+     * Instead of replaying that whole recalculation, we ask one question: what is the lowest
+     * end_balance (or, for an overdraft account, the lowest `room`, the space left under the
+     * facility limit) on record for this account from the receipt's date up to today?
+     *
+     * Rows dated after today are not counted (client decision, company 148, 2026-12-09). They are
+     * movements that have not happened yet, mostly pending payable cheques written on their due
+     * date, and a balance they would take below zero later must not block a delete today.
      *
      * @param  string  $attribute
      * @param  mixed  $value
@@ -53,6 +56,8 @@ class MoneyReceivedCanBeDeletedRule implements ImplicitRule
     {
 		$receivedAmount = $this->moneyReceived->getReceivedAmount();
 		$receivedDate = $this->moneyReceived->getReceivingDate();
+		// Receipts can not be dated after today (ReceivingOrPaymentDateRule); max() keeps such a row checked on its own date.
+		$checkUntil = max(now()->toDateString(), (string) $receivedDate);
 
 		if ($this->moneyReceived->isChequeInSafe()) {
 			return true ;
@@ -81,7 +86,8 @@ class MoneyReceivedCanBeDeletedRule implements ImplicitRule
 			$query = DB::table($statementTableName)
 				->where($foreignKeyName, $accountNumberModel->id)
 				->where('company_id', $this->company->id)
-				->where('date', '>=', $receivedDate);
+				->where('date', '>=', $receivedDate)
+				->where('date', '<=', $checkUntil);
 
 			// Only current_account_bank_statements carries the `is_active` "not yet due" convention
 			// (see the trigger audit); the overdraft/other statement tables don't have this column.
@@ -92,7 +98,7 @@ class MoneyReceivedCanBeDeletedRule implements ImplicitRule
 			$lowestRecordedBalance = $query->min($column);
 
 			if (is_null($lowestRecordedBalance)) {
-				// No statement history found from the receipt's date onward (should not normally
+				// No statement history found from the receipt's date up to today (should not normally
 				// happen, since the receipt itself always creates a statement row) — nothing on
 				// record to protect against, so don't block on data we don't have.
 				return true ;
@@ -111,6 +117,7 @@ class MoneyReceivedCanBeDeletedRule implements ImplicitRule
 				->where('company_id', $this->company->id)
 				->where('currency', $this->moneyReceived->getReceivingCurrency())
 				->where('date', '>=', $receivedDate)
+				->where('date', '<=', $checkUntil)
 				->min('end_balance');
 
 			if (is_null($lowestRecordedBalance)) {
