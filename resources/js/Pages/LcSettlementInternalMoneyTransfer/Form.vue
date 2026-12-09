@@ -43,7 +43,9 @@ async function fetchJson(url) {
 }
 
 const transferDate = ref(props.model?.transfer_date || todayDate());
-const fromBankId = ref(props.model?.from_bank_id || (props.financialInstitutionBanks[0]?.id ?? ''));
+// Sorted once here, so the bank picked by default is the first one the user sees.
+const sortedBanks = [...(props.financialInstitutionBanks || [])].sort((a, b) => String(a.name).localeCompare(String(b.name)));
+const fromBankId = ref(props.model?.from_bank_id || (sortedBanks[0]?.id ?? ''));
 const currency = ref(props.model?.currency || 'EGP');
 const toLetterOfCreditIssuanceId = ref(props.model?.to_letter_of_credit_issuance_id || '');
 const fromAccountTypeId = ref(props.model?.from_account_type_id || (props.accountTypes[0]?.id ?? ''));
@@ -154,7 +156,7 @@ function submit() {
                             <label class="cvr-form-label">{{ $t('From Bank') }} *</label>
                             <select v-model="fromBankId" class="cvr-input w-full px-3 py-2 rounded">
                                 <option value="">{{ $t('Select') }}</option>
-                                <option v-for="b in [...financialInstitutionBanks].sort((a, b) => a.name.localeCompare(b.name))" :key="b.id" :value="b.id">{{ b.name }}</option>
+                                <option v-for="b in sortedBanks" :key="b.id" :value="b.id">{{ b.name }}</option>
                             </select>
                         </div>
                         <div>

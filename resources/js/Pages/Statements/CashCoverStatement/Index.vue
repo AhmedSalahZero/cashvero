@@ -70,7 +70,7 @@ function submit() {
                             <!-- Empty means every bank, which is a real choice
                                  here rather than "not chosen yet". -->
                             <option value="">{{ $t('All Banks') }}</option>
-                            <option v-for="b in banks" :key="b.value" :value="b.value">{{ b.name }}</option>
+                            <option v-for="b in [...banks].sort((a, b) => String(a.name).localeCompare(String(b.name)))" :key="b.value" :value="b.value">{{ b.name }}</option>
                         </select>
                     </div>
 
