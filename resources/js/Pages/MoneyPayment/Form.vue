@@ -563,12 +563,18 @@ function buildPayload() {
     return payload;
 }
 
+/* Save stays off until the server answers. On a slow connection each extra
+   click used to save the same movement again (MR/CIB/2026/11/00008..00018). */
+const submitting = ref(false);
 function submit() {
+    if (submitting.value) return;
+    submitting.value = true;
     const payload = buildPayload();
+    const options = { onFinish: () => { submitting.value = false; } };
     if (isEdit.value) {
-        router.put(props.urls.update, payload);
+        router.put(props.urls.update, payload, options);
     } else {
-        router.post(props.urls.store, payload);
+        router.post(props.urls.store, payload, options);
     }
 }
 </script>
@@ -951,7 +957,7 @@ function submit() {
 
             <div class="flex justify-end gap-2">
                 <Link :href="urls.index" class="cvr-btn-secondary px-4 py-2 rounded border">{{ $t('Cancel') }}</Link>
-                <button @click="submit" class="cvr-btn-primary px-4 py-2 rounded">{{ isEdit ? $t('Update') : $t('Save') }}</button>
+                <button @click="submit" :disabled="submitting" class="cvr-btn-primary px-4 py-2 rounded">{{ submitting ? $t('Saving...') : (isEdit ? $t('Update') : $t('Save')) }}</button>
             </div>
 
         </div>
