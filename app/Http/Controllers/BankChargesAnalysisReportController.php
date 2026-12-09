@@ -44,7 +44,7 @@ class BankChargesAnalysisReportController
                 ->onlyBanks()
                 ->get()
                 ->map(fn (FinancialInstitution $bank) => ['value' => $bank->id, 'label' => $bank->getName()])
-                ->sortBy('label')
+                ->sortBy('label', SORT_NATURAL | SORT_FLAG_CASE)
                 ->values(),
             'facilityTypes' => $this->options(BankChargesAnalysisService::facilityTypes()),
             'currencies' => collect($this->service->availableCurrencies($company))

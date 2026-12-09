@@ -431,7 +431,7 @@ function submit() {
                     <div>
                         <label class="cvr-form-label">{{ $t('Select Drawee Bank') }} *</label>
                         <select v-model="cheque.draweeBankId" class="cvr-input w-full px-3 py-2 rounded">
-                            <option v-for="b in selectedBanks" :key="b.id" :value="b.id">{{ b.name }}</option>
+                            <option v-for="b in [...selectedBanks].sort((a, b) => String(a.name).localeCompare(String(b.name)))" :key="b.id" :value="b.id">{{ b.name }}</option>
                         </select>
                     </div>
                     <div>

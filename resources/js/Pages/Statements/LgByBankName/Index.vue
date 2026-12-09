@@ -58,7 +58,9 @@ async function loadBanks() {
         const { data } = await window.axios.get(props.urls.banksByCurrency, {
             params: { currencyName: currency.value },
         });
-        bankOptions.value = Object.entries(data.banks || {}).map(([value, label]) => ({ value: Number(value), label }));
+        bankOptions.value = Object.entries(data.banks || {})
+            .map(([value, label]) => ({ value: Number(value), label }))
+            .sort((a, b) => String(a.label).localeCompare(String(b.label)));
     } catch (error) {
         loadError.value = 'Could not load banks for this currency. Please try again.';
         console.error('Failed to load banks by currency:', error);

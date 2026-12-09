@@ -123,13 +123,16 @@ function applyDateFilter() {
    dashboard (same card shape, same chart shape), matching how the
    rest of this migration already treats this "overdraft family"
    (see Roadmap §3.8 / §9). ─────────────────────────────────────── */
+// Sorted here, not in the template, so the bank picked by default is the first one the user sees.
+const sortedByName = (banks) => [...(banks || [])].sort((a, b) => String(a.name).localeCompare(String(b.name)));
+
 const overdraftSections = computed(() => [
     {
         type: 'FullySecuredOverdraft',
         label: props.overdraftTypeLabels?.FullySecuredOverdraft,
         cardData: props.fullySecuredOverdraftCardData,
         room: props.totalRoomForEachFullySecuredOverdraftId,
-        banks: props.allFullySecuredOverdraftBanks,
+        banks: sortedByName(props.allFullySecuredOverdraftBanks),
         has: props.hasFullySecuredOverdraft,
         accountTypeId: props.overdraftAccountTypeIds?.FullySecuredOverdraft,
     },
@@ -138,7 +141,7 @@ const overdraftSections = computed(() => [
         label: props.overdraftTypeLabels?.CleanOverdraft,
         cardData: props.cleanOverdraftCardData,
         room: props.totalRoomForEachCleanOverdraftId,
-        banks: props.allCleanOverdraftBanks,
+        banks: sortedByName(props.allCleanOverdraftBanks),
         has: props.hasCleanOverdraft,
         accountTypeId: props.overdraftAccountTypeIds?.CleanOverdraft,
     },
@@ -147,7 +150,7 @@ const overdraftSections = computed(() => [
         label: props.overdraftTypeLabels?.OverdraftAgainstCommercialPaper,
         cardData: props.overdraftAgainstCommercialPaperCardData,
         room: props.totalRoomForEachOverdraftAgainstCommercialPaperId,
-        banks: props.allOverdraftAgainstCommercialPaperBanks,
+        banks: sortedByName(props.allOverdraftAgainstCommercialPaperBanks),
         has: props.hasOverdraftAgainstCommercialPaper,
         accountTypeId: props.overdraftAccountTypeIds?.OverdraftAgainstCommercialPaper,
     },
@@ -156,7 +159,7 @@ const overdraftSections = computed(() => [
         label: props.overdraftTypeLabels?.OverdraftAgainstAssignmentOfContract,
         cardData: props.overdraftAgainstAssignmentOfContractCardData,
         room: props.totalRoomForEachOverdraftAgainstAssignmentOfContractId,
-        banks: props.allOverdraftAgainstAssignmentOfContractBanks,
+        banks: sortedByName(props.allOverdraftAgainstAssignmentOfContractBanks),
         has: props.hasOverdraftAgainstAssignmentOfContract,
         accountTypeId: props.overdraftAccountTypeIds?.OverdraftAgainstAssignmentOfContract,
     },
