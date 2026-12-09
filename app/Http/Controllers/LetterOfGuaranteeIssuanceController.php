@@ -1157,8 +1157,31 @@ class LetterOfGuaranteeIssuanceController
     public function backToRunningStatus(Company $company, Request $request, LetterOfGuaranteeIssuance $letterOfGuaranteeIssuance, string $source)
     {
         return OdooSync::transaction(function () use ($company, $request, $letterOfGuaranteeIssuance, $source) {
+            $letterOfGuaranteeIssuance = $this->lockIssuance($letterOfGuaranteeIssuance);
+            if (! $letterOfGuaranteeIssuance->isCancelled()) {
+                return $this->redirectToIssuances($company, $letterOfGuaranteeIssuance)->with('fail', __('This letter of guarantee is already running.'));
+            }
+
             return $this->backToRunningStatusWithinTransaction($company, $request, $letterOfGuaranteeIssuance, $source);
         });
+    }
+
+    /**
+     * Reads the LG again with a row lock. Two clicks on Cancel or Back To Running send two
+     * requests: the second waits here until the first commits, then sees the new status
+     * (3S, 2026-11-27: the cash cover was refunded twice).
+     */
+    protected function lockIssuance(LetterOfGuaranteeIssuance $letterOfGuaranteeIssuance): LetterOfGuaranteeIssuance
+    {
+        return LetterOfGuaranteeIssuance::whereKey($letterOfGuaranteeIssuance->id)->lockForUpdate()->firstOrFail();
+    }
+
+    protected function redirectToIssuances(Company $company, LetterOfGuaranteeIssuance $letterOfGuaranteeIssuance): RedirectResponse
+    {
+        return redirect()->route('view.letter.of.guarantee.issuance', [
+            'company' => $company->id,
+            'active' => $letterOfGuaranteeIssuance->getLgType(),
+        ]);
     }
 
     protected function backToRunningStatusWithinTransaction(Company $company, Request $request, LetterOfGuaranteeIssuance $letterOfGuaranteeIssuance, string $source)
@@ -1303,6 +1326,11 @@ class LetterOfGuaranteeIssuanceController
          * LG behind.
          */
         return OdooSync::transaction(function () use ($company, $request, $letterOfGuaranteeIssuance, $source, $cancellationDate) {
+            // Status only: an expired LG is still 'running' in the table and may be cancelled.
+            $letterOfGuaranteeIssuance = $this->lockIssuance($letterOfGuaranteeIssuance);
+            if ($letterOfGuaranteeIssuance->isCancelled()) {
+                return $this->redirectToIssuances($company, $letterOfGuaranteeIssuance)->with('fail', __('This letter of guarantee is already cancelled.'));
+            }
             /**
              * @var LetterOfGuaranteeIssuance $letterOfGuaranteeIssuance
              */

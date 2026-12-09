@@ -2285,6 +2285,8 @@
     "This movement is reviewed and cannot be changed. Remove the review first.": "الحركة دي مراجَعة و ما ينفعش تتغيّر. شيل المراجعة الأول.",
     "This movement is reviewed and cannot be deleted. Remove the review first.": "الحركة دي مراجَعة و ما ينفعش تتحذف. شيل المراجعة الأول.",
     "This movement is already in that state.": "الحركة أصلا في الحالة دي.",
+    "This letter of guarantee is already cancelled.": "خطاب الضمان ده اتلغى قبل كده.",
+    "This letter of guarantee is already running.": "خطاب الضمان ده ساري بالفعل.",
     "Movement marked as reviewed.": "الحركة اتعلّمت كمراجَعة.",
     "Review removed from the movement.": "المراجعة اتشالت من الحركة.",
     ":actor marked :record as reviewed": ":actor علّم :record كمراجَع",

@@ -155,8 +155,12 @@ function openCancel(row) {
     cancelTarget.value = row;
     cancelForm.value = { cancellation_date: row.renewal_date || '' };
 }
+// Kept apart from cancelTarget: closing and opening the modal again must not turn Confirm back on.
+const cancelling = ref(false);
 function submitCancel() {
-    router.post(cancelTarget.value.cancel_url, cancelForm.value, { onFinish: () => { cancelTarget.value = null; } });
+    if (cancelling.value) return;
+    cancelling.value = true;
+    router.post(cancelTarget.value.cancel_url, cancelForm.value, { onFinish: () => { cancelling.value = false; cancelTarget.value = null; } });
 }
 
 /* ── Cancellation date (read-only, cancelled rows) ──────────── */
@@ -166,8 +170,11 @@ function openCancellationDate(row) { cancellationDateTarget.value = row; }
 /* ── Back To Running modal ───────────────────────────────────── */
 const backToRunningTarget = ref(null);
 function openBackToRunning(row) { backToRunningTarget.value = row; }
+const backingToRunning = ref(false);
 function submitBackToRunning() {
-    router.post(backToRunningTarget.value.back_to_running_url, {}, { onFinish: () => { backToRunningTarget.value = null; } });
+    if (backingToRunning.value) return;
+    backingToRunning.value = true;
+    router.post(backToRunningTarget.value.back_to_running_url, {}, { onFinish: () => { backingToRunning.value = false; backToRunningTarget.value = null; } });
 }
 
 /* ── Advanced Payment modal — only for Advanced Payment LG type ── */
@@ -417,8 +424,8 @@ const odooErrorTarget = ref(null);
                         </div>
                     </div>
                     <div class="flex justify-end gap-2">
-                        <button @click="cancelTarget = null" class="cvr-btn-secondary px-3 py-1.5 rounded border">{{ $t('Close') }}</button>
-                        <button @click="submitCancel" class="cvr-btn-danger px-3 py-1.5 rounded border">{{ $t('Confirm') }}</button>
+                        <button @click="cancelTarget = null" :disabled="cancelling" class="cvr-btn-secondary px-3 py-1.5 rounded border disabled:opacity-60">{{ $t('Close') }}</button>
+                        <button @click="submitCancel" :disabled="cancelling" class="cvr-btn-danger px-3 py-1.5 rounded border disabled:opacity-60">{{ cancelling ? $t('Saving...') : $t('Confirm') }}</button>
                     </div>
                 </div>
             </div>
@@ -452,8 +459,8 @@ const odooErrorTarget = ref(null);
                         </div>
                     </div>
                     <div class="flex justify-end gap-2">
-                        <button @click="backToRunningTarget = null" class="cvr-btn-secondary px-3 py-1.5 rounded border">{{ $t('Close') }}</button>
-                        <button @click="submitBackToRunning" class="cvr-btn-primary px-3 py-1.5 rounded">{{ $t('Confirm') }}</button>
+                        <button @click="backToRunningTarget = null" :disabled="backingToRunning" class="cvr-btn-secondary px-3 py-1.5 rounded border disabled:opacity-60">{{ $t('Close') }}</button>
+                        <button @click="submitBackToRunning" :disabled="backingToRunning" class="cvr-btn-primary px-3 py-1.5 rounded disabled:opacity-60">{{ backingToRunning ? $t('Saving...') : $t('Confirm') }}</button>
                     </div>
                 </div>
             </div>
