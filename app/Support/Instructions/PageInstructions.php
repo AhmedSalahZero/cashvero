@@ -319,7 +319,7 @@ class PageInstructions
                     'heading' => 'Before you delete',
                     'notes' => [
                         'Deleting is not just removing a line. The invoices this payment settled go back to unpaid by the same amounts, and any bank or safe movement it created is removed too.',
-                        'If deleting would take a bank or safe below zero on that date, it is refused with "This Money Received Can Not Be Deleted .. There Is No Enough Balance". Remove the later movements first.',
+                        'If deleting would take a bank or safe below zero, or an overdraft past its limit, on any day from the receiving date up to today, it is refused with "This Money Received Can Not Be Deleted .. There Is No Enough Balance". Movements dated after today, such as payable cheques not yet due, are not counted.',
                     ],
                 ],
             ],
