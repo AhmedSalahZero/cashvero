@@ -6,6 +6,7 @@ import { createInertiaApp, router } from '@inertiajs/vue3';
 import { resolvePageComponent } from 'laravel-vite-plugin/inertia-helpers';
 import { checkPermission } from './composables/usePermissions';
 import { applyLocale, i18n } from './i18n';
+import { installWriteGuard } from './writeGuard';
 
 createInertiaApp({
     title: (title) => `${title} - CashVero`,
@@ -17,6 +18,8 @@ createInertiaApp({
     setup({ el, App, props, plugin }) {
         const initialLocale = props.initialPage.props.locale || 'en';
         applyLocale(initialLocale);
+
+        installWriteGuard(router);
 
         router.on('navigate', (event) => {
             applyLocale(event.detail.page.props.locale || 'en');
