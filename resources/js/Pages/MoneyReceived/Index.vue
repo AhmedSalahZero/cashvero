@@ -487,7 +487,7 @@ function submitApplyCollection() {
                                 <td class="px-4 py-3 uppercase cvr-text-secondary">{{ row.currency_formatted }}</td>
                                 <td class="px-4 py-3 cvr-text-secondary">{{ row.drawee_bank_name }}</td>
                                 <td class="px-4 py-3 whitespace-nowrap cvr-text-secondary">{{ row.due_date_formatted }}</td>
-                                <td v-if="activeTab === 'cheque'" class="px-4 py-3 cvr-text-secondary">{{ row.due_after_days }}</td>
+                                <td v-if="activeTab === 'cheque'" class="px-4 py-3 whitespace-nowrap cvr-text-secondary">{{ row.due_after_days }}</td>
                                 <td class="px-4 py-3 font-semibold" :style="{ color: row.due_status?.color }">
                                     {{ activeTab === 'cheque' ? row.due_status?.status : row.status_formatted }}
                                 </td>

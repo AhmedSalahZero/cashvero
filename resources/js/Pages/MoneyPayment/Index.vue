@@ -361,7 +361,7 @@ function submitUnmarkAsPaid() {
                                 <td class="px-4 py-3 cvr-text-secondary">{{ row.account_type_name }}</td>
                                 <td class="px-4 py-3 cvr-text-secondary">{{ row.account_number }}</td>
                                 <td class="px-4 py-3 whitespace-nowrap cvr-text-secondary">{{ row.due_date_formatted }}</td>
-                                <td class="px-4 py-3 cvr-text-secondary">{{ row.due_after_days }}</td>
+                                <td class="px-4 py-3 whitespace-nowrap cvr-text-secondary">{{ row.due_after_days }}</td>
                                 <td class="px-4 py-3 font-semibold" :style="{ color: row.due_status?.color }">
                                     {{ row.is_paid ? '-' : row.due_status?.status }}
                                 </td>

@@ -250,22 +250,13 @@ class PayableCheque extends Model
 	{
 		return $this->account_type ;
 	}
-	public function getDueAfterDays()
+	public function getDueAfterDays(): int|string
 	{
-		$secondDate = null ;
-		if($this->moneyPayment){
-			$secondDate = $this->moneyPayment->getDeliveryDate() ;
-		}
-		if($this->cashExpense){
-			$secondDate = $this->cashExpense->getPaymentDate() ;	
-		}
-		if(is_null($secondDate)){
+		if ($this->isPaid()) {
 			return '-';
 		}
-		
-		$firstDate = Carbon::make($this->getDueDate());
-		$secondDate = Carbon::make($secondDate);
-		return getDiffBetweenTwoDatesInDays($firstDate , $secondDate);
+
+		return formatDaysUntilDueDate($this->getDueDate());
 	}
 	public function getPaymentBankName()
 	{

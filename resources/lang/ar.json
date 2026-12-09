@@ -5231,6 +5231,7 @@
     "Expired since :days days": "منتهي منذ :days يوم",
     "Expires today": "ينتهي اليوم",
     "Expires after :days days": "ينتهي بعد :days يوم",
+    "Overdue by :days day|Overdue by :days days": "متأخر :days يوم|متأخر يومًا واحدًا|متأخر يومين|متأخر :days أيام|متأخر :days يومًا|متأخر :days يوم",
     "(empty = all)": "(فارغ = الكل)",
     "All Currencies": "كل العملات",
     "All Facility Types": "كل أنواع التسهيلات",
